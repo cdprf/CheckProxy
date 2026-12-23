@@ -136,6 +136,10 @@ public class WebServerHost
             if (root.TryGetProperty("maxAllowedLatencyMs", out var p10c)) _pool.Settings.MaxAllowedLatencyMs = Math.Clamp(p10c.GetInt32(), 0, 30000);
             if (root.TryGetProperty("excludeTlsMitm", out var p10d)) _pool.Settings.ExcludeTlsMitm = p10d.GetBoolean();
             if (root.TryGetProperty("requireCfOkInRouter", out var p10e)) _pool.Settings.RequireCfOkInRouter = p10e.GetBoolean();
+            if (root.TryGetProperty("requireGoogleOkInRouter", out var p10e2)) _pool.Settings.RequireGoogleOkInRouter = p10e2.GetBoolean();
+            if (root.TryGetProperty("excludeBlacklistedInRouter", out var p10e3)) _pool.Settings.ExcludeBlacklistedInRouter = p10e3.GetBoolean();
+            if (root.TryGetProperty("minProxyScoreInRouter", out var p10e4)) _pool.Settings.MinProxyScoreInRouter = Math.Clamp(p10e4.GetDouble(), 0, 100);
+            if (root.TryGetProperty("maxProxyScoreInRouter", out var p10e5)) _pool.Settings.MaxProxyScoreInRouter = Math.Clamp(p10e5.GetDouble(), 0, 100);
             if (root.TryGetProperty("scheduledExportMinutes", out var p10f)) _pool.Settings.ScheduledExportMinutes = Math.Clamp(p10f.GetInt32(), 0, 1440);
             if (root.TryGetProperty("scheduledExportPath", out var p10g) && !string.IsNullOrWhiteSpace(p10g.GetString()))
                 _pool.Settings.ScheduledExportPath = p10g.GetString()!.Trim();
@@ -183,7 +187,7 @@ public class WebServerHost
         });
 
         // Proxies CRUD & operations
-        _app.MapGet("/api/proxies", (string? q, string? proto, string? country, string? tag, string? tier, string? ipType, bool? aliveOnly) =>
+        _app.MapGet("/api/proxies", (string? q, string? proto, string? country, string? tag, string? tier, string? ipType, bool? aliveOnly, bool? notBlacklisted, double? minScore, double? maxScore) =>
         {
             var seq = _pool.GetAll().AsEnumerable();
             if (!string.IsNullOrWhiteSpace(tier) && !tier.Equals("all", StringComparison.OrdinalIgnoreCase))
@@ -196,6 +200,9 @@ public class WebServerHost
                     seq = seq.Where(p => p.Tier == PoolTier.Trash);
             }
             if (aliveOnly == true) seq = seq.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined);
+            if (notBlacklisted == true) seq = seq.Where(p => !p.IsBlacklisted && !p.Tags.Any(t => t.Equals("blacklisted", StringComparison.OrdinalIgnoreCase)));
+            if (minScore.HasValue && minScore.Value > 0) seq = seq.Where(p => p.Score >= minScore.Value);
+            if (maxScore.HasValue && maxScore.Value > 0) seq = seq.Where(p => p.Score <= maxScore.Value);
             if (!string.IsNullOrWhiteSpace(proto) && Enum.TryParse<ProxyProtocol>(proto, true, out var pr))
                 seq = seq.Where(p => p.Protocol == pr);
             if (!string.IsNullOrWhiteSpace(ipType) && Enum.TryParse<ProxyIpType>(ipType, true, out var ipt))
@@ -339,6 +346,11 @@ public class WebServerHost
             return _pool.BanToTrash(id) ? Results.Ok() : Results.NotFound();
         });
 
+        _app.MapPost("/api/proxies/blacklist", (string id) =>
+        {
+            return _pool.ToggleBlacklist(id) ? Results.Ok() : Results.NotFound();
+        });
+
         _app.MapPost("/api/proxies/check-tier", (string tier) =>
         {
             if (Interlocked.CompareExchange(ref _isCheckingBatch, 1, 0) != 0)
@@ -381,6 +393,7 @@ public class WebServerHost
         // Analytics & Country x IP Type Matrix (Items 4 & 5)
         _app.MapGet("/api/analytics", () =>
         {
+            var all = _pool.GetAll();
             var working = _pool.GetWorking();
             var matrix = working
                 .GroupBy(p => string.IsNullOrWhiteSpace(p.CountryCode) ? "??" : p.CountryCode.ToUpperInvariant())
@@ -397,7 +410,52 @@ public class WebServerHost
                 .Take(20)
                 .ToList();
 
-            var topTraffic = _pool.GetAll()
+            var topPorts = all
+                .GroupBy(p => p.Port)
+                .Select(g => new
+                {
+                    Port = g.Key,
+                    TotalCount = g.Count(),
+                    WorkingCount = g.Count(x => x.Tier == PoolTier.Working && x.IsAlive && !x.IsQuarantined),
+                    AvgLatencyMs = g.Any(x => x.Tier == PoolTier.Working && x.LatencyMs > 0)
+                        ? (int)g.Where(x => x.Tier == PoolTier.Working && x.LatencyMs > 0).Average(x => x.LatencyMs) : 0,
+                    AvgScore = g.Any(x => x.Tier == PoolTier.Working)
+                        ? Math.Round(g.Where(x => x.Tier == PoolTier.Working).Average(x => x.Score), 1) : 0
+                })
+                .OrderByDescending(x => x.WorkingCount)
+                .ThenByDescending(x => x.TotalCount)
+                .Take(15)
+                .ToList();
+
+            var protocolBreakdown = working
+                .GroupBy(p => p.Protocol.ToString())
+                .Select(g => new { Protocol = g.Key, Count = g.Count() })
+                .OrderByDescending(x => x.Count)
+                .ToList();
+
+            var anonymityBreakdown = working
+                .GroupBy(p => p.Anonymity.ToString())
+                .Select(g => new { Level = g.Key, Count = g.Count() })
+                .OrderByDescending(x => x.Count)
+                .ToList();
+
+            var latencyBuckets = new
+            {
+                FastUnder300 = working.Count(p => p.LatencyMs > 0 && p.LatencyMs < 300),
+                Medium300To1000 = working.Count(p => p.LatencyMs >= 300 && p.LatencyMs <= 1000),
+                SlowOver1000 = working.Count(p => p.LatencyMs > 1000)
+            };
+
+            var wafStats = new
+            {
+                CloudflareOk = working.Count(p => p.Tags.Any(t => t.Equals("cf_ok", StringComparison.OrdinalIgnoreCase))),
+                GoogleOk = working.Count(p => p.Tags.Any(t => t.Equals("google_ok", StringComparison.OrdinalIgnoreCase))),
+                TlsVerified = working.Count(p => p.TlsVerified == true),
+                UdpSupported = working.Count(p => p.SupportsUdp),
+                Blacklisted = all.Count(p => p.IsBlacklisted || p.Tags.Any(t => t.Equals("blacklisted", StringComparison.OrdinalIgnoreCase)))
+            };
+
+            var topTraffic = all
                 .Where(p => p.TotalBytesTransferred > 0 || p.SuccessCount > 0)
                 .OrderByDescending(p => p.TotalBytesTransferred)
                 .ThenByDescending(p => p.SuccessCount)
@@ -409,6 +467,11 @@ public class WebServerHost
             {
                 Telemetry = _pool.TelemetryHistory.ToList(),
                 CountryMatrix = matrix,
+                TopPorts = topPorts,
+                ProtocolBreakdown = protocolBreakdown,
+                AnonymityBreakdown = anonymityBreakdown,
+                LatencyBuckets = latencyBuckets,
+                WafStats = wafStats,
                 TopProxies = topTraffic
             });
         });

@@ -342,8 +342,10 @@
             <option value="Residential">Residential (Müstakil)</option>
             <option value="Datacenter">Datacenter</option>
           </select>
-          <input id="fTag" placeholder="Filter tag (cf_ok)" oninput="loadProxies()" style="width:130px"/>
-          <label style="font-size:13px;display:flex;align-items:center;gap:5px"><input type="checkbox" id="fAlive" onchange="loadProxies()"/> Alive</label>
+          <input id="fTag" placeholder="Filter tag (cf_ok)" oninput="loadProxies()" style="width:125px"/>
+          <input id="fMaxScore" type="number" placeholder="Score <=" oninput="loadProxies()" style="width:88px" title="Filter proxies with Score <= N"/>
+          <label style="font-size:12.5px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="fNotBl" onchange="loadProxies()"/> Not Blacklisted</label>
+          <label style="font-size:12.5px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="fAlive" onchange="loadProxies()"/> Alive</label>
           <button class="btn" onclick="benchmarkTop()">Speed &amp; WAF</button>
           <button class="btn" onclick="recoverQuarantined()">Recover</button>
           <button class="btn amber" onclick="cleanDead()">Clean Dead</button>
@@ -467,6 +469,21 @@ Accept: application/json</textarea>
                 <tbody id="topProxiesRows"></tbody>
               </table>
             </div>
+          </div>
+        </div>
+        <div class="grid2" style="margin-bottom:16px">
+          <div class="card">
+            <h3>Most Popular Ports (Working / Total)</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Port</th><th>Working</th><th>Total</th><th>Avg Latency</th><th>Avg Score</th></tr></thead>
+                <tbody id="topPortsRows"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Protocol, Anonymity, Latency &amp; WAF Breakdown</h3>
+            <div id="distStats" style="display:flex;flex-direction:column;gap:10px;font-size:12.5px">Loading...</div>
           </div>
         </div>
         <div class="card">
@@ -645,12 +662,16 @@ Accept: application/json</textarea>
               <div><div class="field-label">Sticky Session TTL (sec)</div><input id="sSticky" type="number" style="width:100%"/><div class="hint">How long a session keeps same IP.</div></div>
               <div><div class="field-label">Max Allowed Latency (ms)</div><input id="sMaxLat" type="number" style="width:100%"/><div class="hint">Auto-skip slower proxies in Router (0=off).</div></div>
               <div><div class="field-label">Max Concurrent Conns</div><input id="sMaxConns" type="number" style="width:100%"/><div class="hint">Connection limit on router (0=unlimited).</div></div>
+              <div><div class="field-label">Min Proxy Score (0=off)</div><input id="sMinScore" type="number" style="width:100%"/><div class="hint">Use only IPs with Score &gt;= N.</div></div>
+              <div><div class="field-label">Max Proxy Score (0=off)</div><input id="sMaxScore" type="number" style="width:100%"/><div class="hint">Use only IPs with Score &lt;= N.</div></div>
               <div><div class="field-label">Quarantine Recovery (min)</div><input id="sQRecover" type="number" style="width:100%"/><div class="hint">Cooldown before re-testing quarantined.</div></div>
               <div><div class="field-label">Dead Retention (hours)</div><input id="sDeadRet" type="number" style="width:100%"/><div class="hint">Auto-prune unpinned dead after N hours.</div></div>
             </div>
             <div style="margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px">
+              <label><input type="checkbox" id="sExclBl"/> Use Only Not Blacklisted IPs</label>
               <label><input type="checkbox" id="sExclMitm"/> Exclude TLS MITM Proxies</label>
-              <label><input type="checkbox" id="sReqCfOk"/> Require <code>cf_ok</code> Tag in Router</label>
+              <label><input type="checkbox" id="sReqCfOk"/> Require <code>cf_ok</code> Tag</label>
+              <label><input type="checkbox" id="sReqGoogleOk"/> Only Google Search OK (<code>google_ok</code>)</label>
               <label><input type="checkbox" id="sDirectFb"/> Fallback to DIRECT if Pool Fails</label>
             </div>
           </div>
@@ -836,8 +857,10 @@ async function loadProxies() {
   const country = encodeURIComponent(document.getElementById('fCountry').value || '');
   const ipType = encodeURIComponent(document.getElementById('fIpType').value || '');
   const tag = encodeURIComponent(document.getElementById('fTag').value || '');
+  const maxScore = document.getElementById('fMaxScore').value || '';
+  const notBl = document.getElementById('fNotBl').checked;
   const alive = document.getElementById('fAlive').checked;
-  const rows = await api(`/api/proxies?tier=${currentTier}&q=${q}&proto=${proto}&country=${country}&ipType=${ipType}&tag=${tag}&aliveOnly=${alive}`);
+  const rows = await api(`/api/proxies?tier=${currentTier}&q=${q}&proto=${proto}&country=${country}&ipType=${ipType}&tag=${tag}&maxScore=${maxScore}&notBlacklisted=${notBl}&aliveOnly=${alive}`);
   if (!rows) return;
   document.getElementById('poolRows').innerHTML = rows.map(p => {
     const it = p.ipType || 'Unknown';
@@ -859,6 +882,7 @@ async function loadProxies() {
         ${p.tier === 'Trash' ? `<button class="btn green" onclick="restoreTrash('${p.id}')">Restore</button>` : `<button class="btn" onclick="checkOne('${p.id}')">Test</button>`}
         <button class="btn" onclick="sendToLab('${p.id}')" title="Test in Request Lab">Lab</button>
         <button class="btn" onclick="benchmarkOne('${p.id}')" title="Speed & WAF">WAF</button>
+        <button class="btn" onclick="toggleBlacklist('${p.id}')" title="Blacklist / Unblacklist">${p.isBlacklisted ? 'UnBL' : 'BL'}</button>
         <button class="btn" onclick="pinOne('${p.id}')">Pin</button>
         <button class="btn red" onclick="delOne('${p.id}')">✕</button>
       </td>
@@ -974,6 +998,20 @@ async function loadAnalytics() {
       <div class="mono" style="font-size:11px;color:var(--muted)">MOB:${c.mobile} • RES:${c.residential} • DC:${c.datacenter} • ${c.avgLatencyMs}ms</div>
     </div>
   `).join('') || '<div class="hint">No working proxies with GeoIP yet.</div>';
+
+  document.getElementById('topPortsRows').innerHTML = (a.topPorts || []).map(pt => `
+    <tr><td><code>:${pt.port}</code></td><td class="mono" style="color:var(--mint)"><b>${pt.WorkingCount ?? pt.workingCount}</b></td>
+    <td class="mono">${pt.TotalCount ?? pt.totalCount}</td><td class="mono">${pt.AvgLatencyMs ?? pt.avgLatencyMs} ms</td><td class="mono">${pt.AvgScore ?? pt.avgScore}</td></tr>
+  `).join('') || '<tr><td colspan="5" class="hint">No port stats yet.</td></tr>';
+
+  const lb = a.latencyBuckets || {};
+  const wf = a.wafStats || {};
+  document.getElementById('distStats').innerHTML = `
+    <div><b>Protocols:</b> ${(a.protocolBreakdown || []).map(x => `<span class="pill proto">${x.protocol}: ${x.count}</span>`).join(' ')}</div>
+    <div><b>Anonymity:</b> ${(a.anonymityBreakdown || []).map(x => `<span class="pill proto">${x.level}: ${x.count}</span>`).join(' ')}</div>
+    <div><b>Latency Buckets:</b> <span class="pill alive">&lt;300ms: ${lb.fastUnder300 ?? 0}</span> <span class="pill dc">300-1000ms: ${lb.medium300To1000 ?? 0}</span> <span class="pill dead">&gt;1s: ${lb.slowOver1000 ?? 0}</span></div>
+    <div><b>WAF &amp; Security:</b> <span class="pill alive">CF OK: ${wf.cloudflareOk ?? 0}</span> <span class="pill alive">Google OK: ${wf.googleOk ?? 0}</span> <span class="pill proto">TLS OK: ${wf.tlsVerified ?? 0}</span> <span class="pill proto">UDP: ${wf.udpSupported ?? 0}</span> <span class="pill dead">Blacklisted: ${wf.blacklisted ?? 0}</span></div>
+  `;
 }
 
 function filterByCountry(cc) {
@@ -994,6 +1032,7 @@ async function checkOne(id) { await api(`/api/proxies/check-one?id=${encodeURICo
 async function benchmarkOne(id) { await api(`/api/proxies/benchmark?id=${encodeURIComponent(id)}`, { method:'POST' }); loadProxies(); }
 async function benchmarkTop() { await api('/api/proxies/benchmark', { method:'POST' }); loadProxies(); }
 async function pinOne(id) { await api(`/api/proxies/pin?id=${encodeURIComponent(id)}`, { method:'POST' }); loadProxies(); }
+async function toggleBlacklist(id) { await api(`/api/proxies/blacklist?id=${encodeURIComponent(id)}`, { method:'POST' }); loadProxies(); }
 async function delOne(id) { await api(`/api/proxies?id=${encodeURIComponent(id)}`, { method:'DELETE' }); loadProxies(); refreshSummary(); }
 async function banFromLog(id) { await api(`/api/proxies/ban?id=${encodeURIComponent(id)}`, { method:'POST' }); loadRouter(); refreshSummary(); }
 async function cleanDead() { await api('/api/proxies/clean-dead', { method:'POST' }); loadProxies(); refreshSummary(); }
@@ -1064,8 +1103,12 @@ async function loadSettings() {
   document.getElementById('sApiKey').value = s.settings.webApiKey || '';
   document.getElementById('sWebhook').value = s.settings.webhookUrl || '';
   document.getElementById('sMaxLat').value = s.settings.maxAllowedLatencyMs || 0;
+  document.getElementById('sMinScore').value = s.settings.minProxyScoreInRouter || 0;
+  document.getElementById('sMaxScore').value = s.settings.maxProxyScoreInRouter || 0;
+  document.getElementById('sExclBl').checked = s.settings.excludeBlacklistedInRouter !== false;
   document.getElementById('sExclMitm').checked = !!s.settings.excludeTlsMitm;
   document.getElementById('sReqCfOk').checked = !!s.settings.requireCfOkInRouter;
+  document.getElementById('sReqGoogleOk').checked = !!s.settings.requireGoogleOkInRouter;
   document.getElementById('sSchedMin').value = s.settings.scheduledExportMinutes || 0;
   document.getElementById('sSchedPath').value = s.settings.scheduledExportPath || 'data/exports/working.txt';
   const st = await api('/api/system/startup');
@@ -1101,8 +1144,12 @@ async function saveSettings() {
     quarantineRecoverMinutes: +document.getElementById('sQRecover').value,
     deadRetentionHours: +document.getElementById('sDeadRet').value,
     maxAllowedLatencyMs: +document.getElementById('sMaxLat').value,
+    minProxyScoreInRouter: +document.getElementById('sMinScore').value,
+    maxProxyScoreInRouter: +document.getElementById('sMaxScore').value,
+    excludeBlacklistedInRouter: document.getElementById('sExclBl').checked,
     excludeTlsMitm: document.getElementById('sExclMitm').checked,
     requireCfOkInRouter: document.getElementById('sReqCfOk').checked,
+    requireGoogleOkInRouter: document.getElementById('sReqGoogleOk').checked,
     scheduledExportMinutes: +document.getElementById('sSchedMin').value,
     scheduledExportPath: document.getElementById('sSchedPath').value,
     webApiKey: document.getElementById('sApiKey').value,

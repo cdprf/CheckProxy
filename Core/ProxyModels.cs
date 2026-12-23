@@ -83,6 +83,7 @@ public class ProxyEntry
     public DateTime? QuarantinedAtUtc { get; set; }
     public PoolTier Tier { get; set; } = PoolTier.Discovered;
     public DateTime? TrashedAtUtc { get; set; }
+    public bool IsBlacklisted { get; set; }
     public bool Pinned { get; set; }
     public string Source { get; set; } = "manual";
     public string AdditionalHeaders { get; set; } = string.Empty;
@@ -228,6 +229,10 @@ public class PoolSettings
     public int MaxAllowedLatencyMs { get; set; } = 0;
     public bool ExcludeTlsMitm { get; set; } = false;
     public bool RequireCfOkInRouter { get; set; } = false;
+    public bool RequireGoogleOkInRouter { get; set; } = false;
+    public bool ExcludeBlacklistedInRouter { get; set; } = true;
+    public double MinProxyScoreInRouter { get; set; } = 0;
+    public double MaxProxyScoreInRouter { get; set; } = 0;
     public int ScheduledExportMinutes { get; set; } = 0;
     public string ScheduledExportPath { get; set; } = "data/exports/working.txt";
     public string TestUrl { get; set; } = "http://httpbin.org/headers";

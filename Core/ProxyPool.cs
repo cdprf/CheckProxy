@@ -402,6 +402,24 @@ public class ProxyPool
         return true;
     }
 
+    public bool ToggleBlacklist(string id)
+    {
+        if (!_proxies.TryGetValue(id, out var p)) return false;
+        p.IsBlacklisted = !p.IsBlacklisted;
+        if (p.IsBlacklisted)
+        {
+            if (!p.Tags.Any(t => t.Equals("blacklisted", StringComparison.OrdinalIgnoreCase)))
+                p.Tags.Add("blacklisted");
+        }
+        else
+        {
+            p.Tags.RemoveAll(t => t.Equals("blacklisted", StringComparison.OrdinalIgnoreCase));
+        }
+        ScheduleSave();
+        PoolChanged?.Invoke();
+        return true;
+    }
+
     public void RecordTelemetrySnapshot(double successRate)
     {
         var all = _proxies.Values.ToList();
@@ -600,6 +618,14 @@ public class ProxyPool
             candidates = candidates.Where(p => p.TlsVerified != false && !p.Tags.Any(t => t.Equals("tls_mitm", StringComparison.OrdinalIgnoreCase)));
         if (Settings.RequireCfOkInRouter)
             candidates = candidates.Where(p => p.Tags.Any(t => t.Equals("cf_ok", StringComparison.OrdinalIgnoreCase)));
+        if (Settings.RequireGoogleOkInRouter)
+            candidates = candidates.Where(p => p.Tags.Any(t => t.Equals("google_ok", StringComparison.OrdinalIgnoreCase)));
+        if (Settings.ExcludeBlacklistedInRouter)
+            candidates = candidates.Where(p => !p.IsBlacklisted && !p.Tags.Any(t => t.Equals("blacklisted", StringComparison.OrdinalIgnoreCase)));
+        if (Settings.MinProxyScoreInRouter > 0)
+            candidates = candidates.Where(p => p.Score >= Settings.MinProxyScoreInRouter);
+        if (Settings.MaxProxyScoreInRouter > 0)
+            candidates = candidates.Where(p => p.Score <= Settings.MaxProxyScoreInRouter);
 
         if (requiredProtocol.HasValue)
             candidates = candidates.Where(p => p.Protocol == requiredProtocol.Value);
