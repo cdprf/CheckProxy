@@ -140,7 +140,7 @@ public class ProxyRouter
 
                 targetDisplay = $"{targetHost}:{targetPort}";
                 var reqHeaders = ParseHeadersDict(lines);
-                var (reqCountry, reqSession, reqProto) = ParseCommercialAuthUser(ExtractProxyAuthUsername(reqHeaders));
+                var (reqCountry, reqSession, reqProto, reqTag) = ParseCommercialAuthUser(ExtractProxyAuthUsername(reqHeaders));
 
                 // Check Router-level Service Emulation for plain HTTP requests
                 if (!isConnect && _pool.Emulation.InterceptInRouter)
@@ -162,7 +162,7 @@ public class ProxyRouter
 
                 for (int attempt = 0; attempt < maxAttempts; attempt++)
                 {
-                    var (useDirect, selected) = _pool.SelectProxyForTarget(targetHost, tried, reqProto, reqCountry, reqSession);
+                    var (useDirect, selected) = _pool.SelectProxyForTarget(targetHost, tried, reqProto, reqCountry, reqSession, reqTag);
                     if (!useDirect && selected == null)
                         break;
 
@@ -563,14 +563,15 @@ public class ProxyRouter
         return null;
     }
 
-    private static (string? CountryCode, string? SessionId, ProxyProtocol? Protocol) ParseCommercialAuthUser(string? username)
+    private static (string? CountryCode, string? SessionId, ProxyProtocol? Protocol, string? Tag) ParseCommercialAuthUser(string? username)
     {
         if (string.IsNullOrWhiteSpace(username))
-            return (null, null, null);
+            return (null, null, null, null);
 
         string? country = null;
         string? session = null;
         ProxyProtocol? proto = null;
+        string? tag = null;
 
         var mCountry = System.Text.RegularExpressions.Regex.Match(username, @"(?:^|[-_])country-([a-zA-Z]{2})(?:$|[-_])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         if (mCountry.Success) country = mCountry.Groups[1].Value.ToUpperInvariant();
@@ -582,7 +583,10 @@ public class ProxyRouter
         if (mProto.Success && Enum.TryParse<ProxyProtocol>(mProto.Groups[1].Value, true, out var pr))
             proto = pr;
 
-        return (country, session, proto);
+        var mTag = System.Text.RegularExpressions.Regex.Match(username, @"(?:^|[-_])tag-([a-zA-Z0-9]+)(?:$|[-_])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (mTag.Success) tag = mTag.Groups[1].Value.ToLowerInvariant();
+
+        return (country, session, proto, tag);
     }
 
     private static Dictionary<string, string> ParseHeadersDict(string[] lines)

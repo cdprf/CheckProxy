@@ -88,15 +88,17 @@
       <select id="fCountry" onchange="loadProxies()">
         <option value="">All Countries</option>
       </select>
+      <input id="fTag" placeholder="Filter tag (e.g. cf_ok)" oninput="loadProxies()" style="width:150px"/>
       <label style="font-size:13px;display:flex;align-items:center;gap:5px;">
         <input type="checkbox" id="fAlive" onchange="loadProxies()"/> Alive Only
       </label>
       <button class="btn primary" onclick="checkAll(false)">✔ Check All</button>
       <button class="btn" onclick="checkAll(true)">Check Unchecked</button>
       <button class="btn" onclick="benchmarkTop()" title="Run Speedtest, Cloudflare/Google WAF & TLS check on top 25">⚡ Speed &amp; WAF Test</button>
+      <button class="btn" onclick="recoverQuarantined()" title="Re-test quarantined proxies past recovery cooldown">♻ Recover</button>
       <button class="btn amber" onclick="cleanDead()">🧹 Clean Dead</button>
       <button class="btn" onclick="window.open('/api/proxies/export?format=txt')">📤 Export TXT</button>
-      <button class="btn" onclick="window.open('/api/proxies/export?format=json')">📤 Export JSON</button>
+      <button class="btn" onclick="window.open('/api/proxies/backup')">💾 Backup</button>
     </div>
 
     <div class="card" style="margin-bottom:14px">
@@ -195,7 +197,8 @@
         <h3 style="margin-top:0">Add Routing Rule</h3>
         <div class="toolbar">
           <input id="ruleDomain" placeholder="Domain (*.google.com or *)" style="flex:1"/>
-          <input id="ruleCountry" placeholder="Country (US, DE)" style="width:120px"/>
+          <input id="ruleCountry" placeholder="Country (US, DE)" style="width:110px"/>
+          <input id="ruleTag" placeholder="Tag (cf_ok)" style="width:100px"/>
           <label style="font-size:12px"><input type="checkbox" id="ruleDirect"/> DIRECT</label>
           <button class="btn green" onclick="addRule()">+ Add</button>
         </div>
@@ -258,13 +261,27 @@
         <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Auto-Find Interval (min, 0=off)</div><input id="sAutoFind" type="number" style="width:100%"/></div>
         <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Health Check Interval (min)</div><input id="sHealth" type="number" style="width:100%"/></div>
         <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Quarantine After Fails</div><input id="sQuarantine" type="number" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Quarantine Recovery (min)</div><input id="sQRecover" type="number" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Dead Retention (hours, 0=keep)</div><input id="sDeadRet" type="number" style="width:100%"/></div>
         <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Router Max Retries</div><input id="sRetries" type="number" style="width:100%"/></div>
         <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Sticky Session TTL (sec)</div><input id="sSticky" type="number" style="width:100%"/></div>
       </div>
       <div style="margin-bottom:14px;font-size:13px">
         <label><input type="checkbox" id="sAllowLan"/> Allow LAN Connections to Router / Web UI (takes effect on restart)</label>
       </div>
-      <button class="btn primary" onclick="saveSettings()">Save All Settings</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
+        <button class="btn primary" onclick="saveSettings()">Save All Settings</button>
+        <button class="btn" onclick="pruneExpired()">🧹 Prune Expired Dead</button>
+        <button class="btn" onclick="window.open('/api/proxies/backup')">💾 Download Full Backup</button>
+      </div>
+      <div style="border-top:1px solid var(--border);padding-top:12px">
+        <div style="font-size:12px;color:var(--muted);margin-bottom:6px">Restore / Merge Pool Backup (.json)</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <input type="file" id="restoreFile" accept=".json"/>
+          <label style="font-size:12px"><input type="checkbox" id="restoreMerge" checked/> Merge with current pool</label>
+          <button class="btn green" onclick="restoreBackup()">⬆ Restore Backup</button>
+        </div>
+      </div>
     </div>
   </section>
 </main>
@@ -320,8 +337,9 @@ async function loadProxies() {
   const q = encodeURIComponent(document.getElementById('fSearch').value || '');
   const proto = encodeURIComponent(document.getElementById('fProto').value || '');
   const country = encodeURIComponent(document.getElementById('fCountry').value || '');
+  const tag = encodeURIComponent(document.getElementById('fTag').value || '');
   const alive = document.getElementById('fAlive').checked;
-  const rows = await api(`/api/proxies?q=${q}&proto=${proto}&country=${country}&aliveOnly=${alive}`);
+  const rows = await api(`/api/proxies?q=${q}&proto=${proto}&country=${country}&tag=${tag}&aliveOnly=${alive}`);
   if (!rows) return;
   const tbody = document.getElementById('poolRows');
   tbody.innerHTML = rows.map(p => `
@@ -331,7 +349,7 @@ async function loadProxies() {
       <td><span class="pill ${p.isAlive ? 'alive' : 'dead'}">${p.isAlive ? 'Alive' : (p.isQuarantined ? 'Quarantined' : 'Dead')}</span></td>
       <td>${p.latencyMs} ms ${p.bandwidthKbps > 0 ? `<br><span style="color:var(--cyan);font-size:11px">${p.bandwidthKbps} KB/s</span>` : ''}</td>
       <td><b>${p.score}</b></td>
-      <td>${p.anonymity} ${(p.tags || []).map(t => `<span class="pill proto">${t}</span>`).join(' ')}</td>
+      <td>${p.anonymity} ${(p.tags || []).map(t => `<span class="pill proto" style="cursor:pointer" title="Click to remove tag" onclick="removeTag('${p.id}','${t}')">${t} ×</span>`).join(' ')} <button class="btn" style="padding:1px 6px;font-size:10px" onclick="addTag('${p.id}')">+tag</button></td>
       <td>${p.countryCode || ''} ${p.country || ''} <span style="color:var(--muted)">${p.asn || ''}</span></td>
       <td>${p.source}</td>
       <td>
@@ -358,6 +376,18 @@ async function benchmarkTop() { await api('/api/proxies/benchmark', { method:'PO
 async function pinOne(id) { await api(`/api/proxies/pin?id=${encodeURIComponent(id)}`, { method:'POST' }); loadProxies(); }
 async function delOne(id) { await api(`/api/proxies?id=${encodeURIComponent(id)}`, { method:'DELETE' }); loadProxies(); refreshSummary(); }
 async function cleanDead() { await api('/api/proxies/clean-dead', { method:'POST' }); loadProxies(); refreshSummary(); }
+async function recoverQuarantined() { const r = await api('/api/proxies/recover-quarantined', { method:'POST' }); if (r) alert(`Quarantine recovery: checked ${r.checked}, recovered ${r.recovered}`); loadProxies(); refreshSummary(); }
+async function pruneExpired() { const r = await api('/api/proxies/prune-expired', { method:'POST' }); if (r) alert(`Pruned ${r.pruned} expired dead proxies.`); loadProxies(); refreshSummary(); }
+async function addTag(id) { const tag = prompt('Enter custom tag (e.g. residential, fast-tr):'); if (!tag) return; await api('/api/proxies/tag', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id, tag, action:'add' }) }); loadProxies(); }
+async function removeTag(id, tag) { await api('/api/proxies/tag', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id, tag, action:'remove' }) }); loadProxies(); }
+async function restoreBackup() {
+  const file = document.getElementById('restoreFile').files[0];
+  if (!file) { alert('Select a .json backup file first.'); return; }
+  const json = await file.text();
+  const merge = document.getElementById('restoreMerge').checked;
+  const r = await api('/api/proxies/restore', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ json, merge }) });
+  if (r) { alert(`Restored: ${r.addedProxies} proxies, ${r.mergedSources} sources.`); loadProxies(); refreshSummary(); }
+}
 async function toggleRouter() { await api('/api/router/toggle', { method:'POST' }); refreshSummary(); }
 async function toggleSystemProxy() { await api('/api/system-proxy/toggle?enable=' + (!window._sysProxyOn), { method:'POST' }); refreshSummary(); }
 
@@ -413,6 +443,8 @@ async function loadSettings() {
   document.getElementById('sAutoFind').value = s.settings.autoFindIntervalMinutes;
   document.getElementById('sHealth').value = s.settings.healthCheckIntervalMinutes;
   document.getElementById('sQuarantine').value = s.settings.quarantineAfterFails;
+  document.getElementById('sQRecover').value = s.settings.quarantineRecoverMinutes || 30;
+  document.getElementById('sDeadRet').value = s.settings.deadRetentionHours ?? 24;
   if (r && r.config) {
     document.getElementById('sRetries').value = r.config.maxRetries;
     document.getElementById('sSticky').value = r.config.stickySeconds;
@@ -427,6 +459,8 @@ async function saveSettings() {
     autoFindIntervalMinutes: +document.getElementById('sAutoFind').value,
     healthCheckIntervalMinutes: +document.getElementById('sHealth').value,
     quarantineAfterFails: +document.getElementById('sQuarantine').value,
+    quarantineRecoverMinutes: +document.getElementById('sQRecover').value,
+    deadRetentionHours: +document.getElementById('sDeadRet').value,
     maxRetries: +document.getElementById('sRetries').value,
     stickySeconds: +document.getElementById('sSticky').value,
     allowLan: document.getElementById('sAllowLan').checked
@@ -490,7 +524,7 @@ async function loadRouter() {
 async function saveStrategy() { await api('/api/router/strategy?strategy=' + document.getElementById('rStrategy').value, { method:'POST' }); refreshSummary(); }
 async function addRule() {
   await api('/api/router/rules', { method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ domainPattern: document.getElementById('ruleDomain').value || '*', countryCode: document.getElementById('ruleCountry').value || null, direct: document.getElementById('ruleDirect').checked }) });
+    body: JSON.stringify({ domainPattern: document.getElementById('ruleDomain').value || '*', countryCode: document.getElementById('ruleCountry').value || null, requiredTag: document.getElementById('ruleTag').value || null, direct: document.getElementById('ruleDirect').checked }) });
   loadRouter();
 }
 async function delRule(id) { await api('/api/router/rules/' + id, { method:'DELETE' }); loadRouter(); }

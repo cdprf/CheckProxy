@@ -19,6 +19,7 @@ public class ProxyPool
     private readonly ConcurrentDictionary<string, ProxyEntry> _proxies = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, (string ProxyId, DateTime ExpiresUtc)> _stickyMap = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _saveLock = new();
+    private CancellationTokenSource? _saveDebounceCts;
     private int _roundRobinIndex;
 
     public List<ProxySourceConfig> Sources { get; private set; } = new();
@@ -71,6 +72,28 @@ public class ProxyPool
         Emulation = new EmulationConfig();
     }
 
+    public void ScheduleSave(int delayMs = 800)
+    {
+        CancellationTokenSource cts;
+        lock (_saveLock)
+        {
+            _saveDebounceCts?.Cancel();
+            _saveDebounceCts?.Dispose();
+            cts = new CancellationTokenSource();
+            _saveDebounceCts = cts;
+        }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(delayMs, cts.Token);
+                if (!cts.Token.IsCancellationRequested)
+                    Save();
+            }
+            catch (TaskCanceledException) { }
+        });
+    }
+
     public void Save()
     {
         lock (_saveLock)
@@ -85,7 +108,7 @@ public class ProxyPool
                     Settings = Settings,
                     Emulation = Emulation
                 };
-                var json = JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true });
+                var json = JsonSerializer.Serialize(state);
                 var tmp = _dataFilePath + ".tmp";
                 File.WriteAllText(tmp, json);
                 File.Move(tmp, _dataFilePath, overwrite: true);
@@ -114,6 +137,12 @@ public class ProxyPool
                     continue;
                 e.Pinned = existing.Pinned;
                 e.AddedUtc = existing.AddedUtc;
+                if (existing.Tags.Count > 0)
+                {
+                    foreach (var t in existing.Tags)
+                        if (!e.Tags.Any(x => x.Equals(t, StringComparison.OrdinalIgnoreCase)))
+                            e.Tags.Add(t);
+                }
                 _proxies[e.Id] = e;
             }
             else
@@ -122,7 +151,7 @@ public class ProxyPool
                 added++;
             }
         }
-        Save();
+        ScheduleSave();
         PoolChanged?.Invoke();
         return added;
     }
@@ -222,6 +251,7 @@ public class ProxyPool
             p.SuccessCount++;
             p.ConsecutiveFails = 0;
             p.IsQuarantined = false;
+            p.QuarantinedAtUtc = null;
             if (latencyMs > 0)
                 p.LatencyMs = p.LatencyMs == 0 ? latencyMs : (int)(p.LatencyMs * 0.6 + latencyMs * 0.4);
             p.LastError = "";
@@ -233,13 +263,123 @@ public class ProxyPool
             p.LastError = error ?? "Route failed";
             if (p.ConsecutiveFails >= Settings.QuarantineAfterFails)
             {
+                if (!p.IsQuarantined)
+                    p.QuarantinedAtUtc = DateTime.UtcNow;
                 p.IsQuarantined = true;
                 p.IsAlive = false;
             }
         }
         p.LastCheckedUtc = DateTime.UtcNow;
         p.RecalculateScore();
+        ScheduleSave();
         PoolChanged?.Invoke();
+    }
+
+    public bool AddTag(string id, string tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag) || !_proxies.TryGetValue(id, out var p)) return false;
+        var clean = tag.Trim().ToLowerInvariant();
+        if (p.Tags.Any(t => t.Equals(clean, StringComparison.OrdinalIgnoreCase))) return false;
+        p.Tags.Add(clean);
+        ScheduleSave();
+        PoolChanged?.Invoke();
+        return true;
+    }
+
+    public bool RemoveTag(string id, string tag)
+    {
+        if (string.IsNullOrWhiteSpace(tag) || !_proxies.TryGetValue(id, out var p)) return false;
+        int removed = p.Tags.RemoveAll(t => t.Equals(tag.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (removed > 0)
+        {
+            ScheduleSave();
+            PoolChanged?.Invoke();
+        }
+        return removed > 0;
+    }
+
+    public List<ProxyEntry> GetQuarantinedForRecovery()
+    {
+        int mins = Math.Max(1, Settings.QuarantineRecoverMinutes);
+        var cutoff = DateTime.UtcNow.AddMinutes(-mins);
+        return _proxies.Values
+            .Where(p => p.IsQuarantined && (p.QuarantinedAtUtc ?? p.LastCheckedUtc ?? p.AddedUtc) <= cutoff)
+            .ToList();
+    }
+
+    public int PruneExpiredDead()
+    {
+        int hours = Settings.DeadRetentionHours;
+        if (hours <= 0) return 0;
+        var cutoff = DateTime.UtcNow.AddHours(-hours);
+        var expiredIds = _proxies.Values
+            .Where(p => !p.IsAlive && !p.Pinned && p.LastCheckedUtc.HasValue && p.LastCheckedUtc.Value <= cutoff)
+            .Select(p => p.Id)
+            .ToList();
+        int count = 0;
+        foreach (var id in expiredIds)
+        {
+            if (_proxies.TryRemove(id, out _)) count++;
+        }
+        if (count > 0)
+        {
+            ScheduleSave();
+            PoolChanged?.Invoke();
+        }
+        return count;
+    }
+
+    public string ExportBackupJson()
+    {
+        var state = new ProxyPoolState
+        {
+            Proxies = _proxies.Values.ToList(),
+            Sources = Sources,
+            Router = Router,
+            Settings = Settings,
+            Emulation = Emulation
+        };
+        return JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    public (int AddedProxies, int MergedSources) ImportBackupJson(string json, bool merge = true)
+    {
+        var state = JsonSerializer.Deserialize<ProxyPoolState>(json)
+            ?? throw new InvalidDataException("Invalid backup JSON");
+
+        int addedProxies = 0;
+        int mergedSources = 0;
+
+        if (!merge)
+        {
+            _proxies.Clear();
+            Sources = state.Sources.Count > 0 ? state.Sources : Sources;
+            if (state.Router != null) Router = state.Router;
+            if (state.Settings != null) Settings = state.Settings;
+            if (state.Emulation != null) Emulation = state.Emulation;
+            foreach (var p in state.Proxies)
+            {
+                _proxies[p.Id] = p;
+                addedProxies++;
+            }
+            mergedSources = Sources.Count;
+        }
+        else
+        {
+            addedProxies = UpsertRange(state.Proxies, preserveStats: false);
+            foreach (var s in state.Sources)
+            {
+                if (!Sources.Any(x => x.Url.Equals(s.Url, StringComparison.OrdinalIgnoreCase)))
+                {
+                    Sources.Add(s);
+                    mergedSources++;
+                }
+            }
+        }
+
+        Save();
+        PoolChanged?.Invoke();
+        return (addedProxies, mergedSources);
     }
 
     public (bool UseDirect, ProxyEntry? Selected) SelectProxyForTarget(
@@ -247,14 +387,15 @@ public class ProxyPool
         HashSet<string>? excludeIds = null,
         ProxyProtocol? requiredProtocol = null,
         string? requiredCountryCode = null,
-        string? sessionKey = null)
+        string? sessionKey = null,
+        string? requiredTag = null)
     {
         // 1. Evaluate routing rules
         var matchedRule = Router.Rules
             .Where(r => r.Enabled)
             .FirstOrDefault(r => WildcardMatch(targetHost, r.DomainPattern));
 
-        if (matchedRule != null && matchedRule.Direct && string.IsNullOrEmpty(requiredCountryCode))
+        if (matchedRule != null && matchedRule.Direct && string.IsNullOrEmpty(requiredCountryCode) && string.IsNullOrEmpty(requiredTag))
             return (true, null);
 
         var candidates = _proxies.Values
@@ -268,6 +409,9 @@ public class ProxyPool
         if (!string.IsNullOrWhiteSpace(requiredCountryCode))
             candidates = candidates.Where(p => p.CountryCode.Equals(requiredCountryCode, StringComparison.OrdinalIgnoreCase));
 
+        if (!string.IsNullOrWhiteSpace(requiredTag))
+            candidates = candidates.Where(p => p.Tags.Any(t => t.Equals(requiredTag, StringComparison.OrdinalIgnoreCase)));
+
         if (matchedRule != null)
         {
             if (string.IsNullOrWhiteSpace(requiredCountryCode) && !string.IsNullOrWhiteSpace(matchedRule.CountryCode))
@@ -276,6 +420,8 @@ public class ProxyPool
                 candidates = candidates.Where(p => p.Protocol == matchedRule.Protocol.Value);
             if (matchedRule.MinAnonymity != AnonymityLevel.Unknown)
                 candidates = candidates.Where(p => p.Anonymity >= matchedRule.MinAnonymity);
+            if (string.IsNullOrWhiteSpace(requiredTag) && !string.IsNullOrWhiteSpace(matchedRule.RequiredTag))
+                candidates = candidates.Where(p => p.Tags.Any(t => t.Equals(matchedRule.RequiredTag, StringComparison.OrdinalIgnoreCase)));
         }
 
         var list = candidates.ToList();

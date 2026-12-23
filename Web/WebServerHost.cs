@@ -75,6 +75,8 @@ public class WebServerHost
             if (root.TryGetProperty("autoFindIntervalMinutes", out var p3)) _pool.Settings.AutoFindIntervalMinutes = Math.Clamp(p3.GetInt32(), 0, 1440);
             if (root.TryGetProperty("healthCheckIntervalMinutes", out var p4)) _pool.Settings.HealthCheckIntervalMinutes = Math.Clamp(p4.GetInt32(), 1, 1440);
             if (root.TryGetProperty("quarantineAfterFails", out var p5)) _pool.Settings.QuarantineAfterFails = Math.Clamp(p5.GetInt32(), 1, 20);
+            if (root.TryGetProperty("quarantineRecoverMinutes", out var p5b)) _pool.Settings.QuarantineRecoverMinutes = Math.Clamp(p5b.GetInt32(), 1, 1440);
+            if (root.TryGetProperty("deadRetentionHours", out var p5c)) _pool.Settings.DeadRetentionHours = Math.Clamp(p5c.GetInt32(), 0, 720);
             if (root.TryGetProperty("testUrl", out var p6) && !string.IsNullOrWhiteSpace(p6.GetString()))
                 _pool.Settings.TestUrl = p6.GetString()!.Trim();
 
@@ -87,7 +89,7 @@ public class WebServerHost
         });
 
         // Proxies CRUD & operations
-        _app.MapGet("/api/proxies", (string? q, string? proto, string? country, bool? aliveOnly) =>
+        _app.MapGet("/api/proxies", (string? q, string? proto, string? country, string? tag, bool? aliveOnly) =>
         {
             var seq = _pool.GetAll().AsEnumerable();
             if (aliveOnly == true) seq = seq.Where(p => p.IsAlive && !p.IsQuarantined);
@@ -96,6 +98,8 @@ public class WebServerHost
             if (!string.IsNullOrWhiteSpace(country))
                 seq = seq.Where(p => p.CountryCode.Equals(country, StringComparison.OrdinalIgnoreCase) ||
                                      p.Country.Contains(country, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(tag))
+                seq = seq.Where(p => p.Tags.Any(t => t.Equals(tag.Trim(), StringComparison.OrdinalIgnoreCase)));
             if (!string.IsNullOrWhiteSpace(q))
                 seq = seq.Where(p => p.Address.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                                      p.Source.Contains(q, StringComparison.OrdinalIgnoreCase) ||
@@ -214,6 +218,64 @@ public class WebServerHost
             var sb = new StringBuilder();
             foreach (var p in alive) sb.AppendLine(p.UriString);
             return Results.Text(sb.ToString(), "text/plain");
+        });
+
+        _app.MapPost("/api/proxies/tag", async (HttpRequest req) =>
+        {
+            using var doc = await JsonDocument.ParseAsync(req.Body);
+            var root = doc.RootElement;
+            var id = root.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+            var tag = root.TryGetProperty("tag", out var tEl) ? tEl.GetString() : null;
+            var action = root.TryGetProperty("action", out var aEl) ? aEl.GetString() : "add";
+            if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(tag))
+                return Results.BadRequest();
+
+            bool ok = string.Equals(action, "remove", StringComparison.OrdinalIgnoreCase)
+                ? _pool.RemoveTag(id, tag)
+                : _pool.AddTag(id, tag);
+            return ok ? Results.Ok() : Results.NotFound();
+        });
+
+        _app.MapPost("/api/proxies/recover-quarantined", async () =>
+        {
+            var targets = _pool.GetQuarantinedForRecovery();
+            if (targets.Count == 0)
+                return Results.Ok(new { Checked = 0, Recovered = 0 });
+            var res = await _checker.CheckBatchAsync(targets, Math.Min(25, _pool.Settings.CheckConcurrency), _pool.Settings.CheckTimeoutMs, _pool.Settings.TestUrl);
+            _pool.UpsertRange(res, preserveStats: false);
+            int recovered = res.Count(p => p.IsAlive && !p.IsQuarantined);
+            return Results.Ok(new { Checked = res.Count, Recovered = recovered });
+        });
+
+        _app.MapPost("/api/proxies/prune-expired", () =>
+        {
+            int pruned = _pool.PruneExpiredDead();
+            return Results.Ok(new { Pruned = pruned });
+        });
+
+        _app.MapGet("/api/proxies/backup", () =>
+        {
+            var json = _pool.ExportBackupJson();
+            return Results.File(Encoding.UTF8.GetBytes(json), "application/json", $"checkproxy-backup-{DateTime.UtcNow:yyyyMMdd-HHmm}.json");
+        });
+
+        _app.MapPost("/api/proxies/restore", async (HttpRequest req) =>
+        {
+            using var doc = await JsonDocument.ParseAsync(req.Body);
+            var root = doc.RootElement;
+            var json = root.TryGetProperty("json", out var jEl) ? jEl.GetString() : null;
+            bool merge = !root.TryGetProperty("merge", out var mEl) || mEl.GetBoolean();
+            if (string.IsNullOrWhiteSpace(json))
+                return Results.BadRequest(new { Error = "Missing backup json" });
+            try
+            {
+                var (addedProxies, mergedSources) = _pool.ImportBackupJson(json, merge);
+                return Results.Ok(new { AddedProxies = addedProxies, MergedSources = mergedSources });
+            }
+            catch (Exception ex)
+            {
+                return Results.BadRequest(new { Error = ex.Message });
+            }
         });
 
         // Finder & Sources

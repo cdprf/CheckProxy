@@ -56,6 +56,7 @@ public class ProxyEntry
     public int FailCount { get; set; }
     public int ConsecutiveFails { get; set; }
     public bool IsQuarantined { get; set; }
+    public DateTime? QuarantinedAtUtc { get; set; }
     public bool Pinned { get; set; }
     public string Source { get; set; } = "manual";
     public string AdditionalHeaders { get; set; } = string.Empty;
@@ -120,6 +121,7 @@ public class RoutingRule
     public string? CountryCode { get; set; }
     public ProxyProtocol? Protocol { get; set; }
     public AnonymityLevel MinAnonymity { get; set; } = AnonymityLevel.Unknown;
+    public string? RequiredTag { get; set; }
     public bool Direct { get; set; }
     public bool Enabled { get; set; } = true;
 }
@@ -155,5 +157,7 @@ public class PoolSettings
     public int AutoFindIntervalMinutes { get; set; } = 5;
     public int HealthCheckIntervalMinutes { get; set; } = 10;
     public int QuarantineAfterFails { get; set; } = 3;
+    public int QuarantineRecoverMinutes { get; set; } = 30;
+    public int DeadRetentionHours { get; set; } = 24;
     public string TestUrl { get; set; } = "http://httpbin.org/headers";
 }

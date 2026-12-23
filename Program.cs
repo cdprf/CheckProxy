@@ -332,6 +332,17 @@ public static class Program
                         var res = await checker.CheckBatchAsync(alive, 20, pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
                         pool.UpsertRange(res, preserveStats: false);
                     }
+
+                    // Auto-recover quarantined proxies after QuarantineRecoverMinutes
+                    var recoverTargets = pool.GetQuarantinedForRecovery().Take(30).ToList();
+                    if (recoverTargets.Count > 0)
+                    {
+                        var recRes = await checker.CheckBatchAsync(recoverTargets, 15, pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
+                        pool.UpsertRange(recRes, preserveStats: false);
+                    }
+
+                    // Smart auto-cleanup of expired dead proxies
+                    pool.PruneExpiredDead();
                 }
                 catch (OperationCanceledException) { break; }
                 catch { }

@@ -158,6 +158,7 @@ public class ProxyCheckerService
             entry.SuccessCount++;
             entry.ConsecutiveFails = 0;
             entry.IsQuarantined = false;
+            entry.QuarantinedAtUtc = null;
             entry.LastError = string.Empty;
 
             // Try to parse httpbin /headers JSON for anonymity & outgoing IP
