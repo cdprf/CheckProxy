@@ -275,6 +275,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         <span>Settings &amp; Security</span>
       </button>
+      <button onclick="showTab('apidocs', this)" data-i18n="nav_apidocs">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+        <span>API Docs &amp; Keys</span>
+      </button>
     </nav>
 
     <div class="rail-panel">
@@ -717,6 +721,49 @@ Accept: application/json</textarea>
           </div>
         </div>
       </section>
+
+      <!-- TAB: API DOCS & KEYS -->
+      <section id="tab-apidocs" class="hidden">
+        <div class="grid2" style="margin-bottom:16px">
+          <div class="card">
+            <h3>API Key &amp; Authentication</h3>
+            <div class="hint" style="margin-bottom:10px">
+              When a <b>Web API Key</b> is set, every <code>/api/*</code> request requires authentication via one of:
+              <code>X-Api-Key: &lt;KEY&gt;</code>, <code>Authorization: Bearer &lt;KEY&gt;</code>, or <code>?apiKey=&lt;KEY&gt;</code>.
+              Leave empty for open local access.
+            </div>
+            <div class="toolbar">
+              <input id="docApiKeyInput" placeholder="No API Key set (open access)" style="flex:1"/>
+              <button class="btn green" onclick="genSaveApiKey()">Generate &amp; Save</button>
+              <button class="btn primary" onclick="saveDocApiKey()">Save Key</button>
+              <button class="btn red" onclick="clearDocApiKey()">Clear</button>
+            </div>
+            <div class="field-label">Quick Auth Example</div>
+            <pre id="docAuthExample" style="background:var(--input-bg);border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12px;overflow-x:auto"></pre>
+          </div>
+
+          <div class="card">
+            <h3>Proxy Gateway &amp; Commercial Routing Syntax</h3>
+            <div class="hint" style="margin-bottom:10px">
+              Send HTTP/HTTPS or SOCKS5 traffic through CheckProxy Router using standard proxy clients, <code>curl</code>, <code>wget</code>, or browsers:
+            </div>
+            <pre id="docRouterExample" style="background:var(--input-bg);border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12px;overflow-x:auto"></pre>
+            <div class="hint" style="margin-top:8px">
+              Supported username modifiers: <code>country-US</code>, <code>iptype-mobile|residential|datacenter</code>, <code>proto-http|socks5</code>, <code>tag-cf_ok</code>, <code>session-abc123</code>.
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>REST API Endpoints Reference</h3>
+          <div class="table-wrap" style="margin-top:10px">
+            <table>
+              <thead><tr><th>Method</th><th>Endpoint</th><th>Description &amp; Query / Body Parameters</th><th>Example</th></tr></thead>
+              <tbody id="apiDocsRows"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
     </main>
   </div>
 </div>
@@ -729,7 +776,7 @@ let currentLang = 'en';
 const i18n = {
   tr: {
     nav_pool: 'Proxy Havuzu', nav_lab: 'İstek Laboratuvarı', nav_analytics: 'Analitik & Matris',
-    nav_finder: 'Bulucu & Kaynaklar', nav_router: 'Router & Portlar', nav_emu: 'Servis Emülasyonu', nav_settings: 'Ayarlar & Güvenlik',
+    nav_finder: 'Bulucu & Kaynaklar', nav_router: 'Router & Portlar', nav_emu: 'Servis Emülasyonu', nav_settings: 'Ayarlar & Güvenlik', nav_apidocs: 'API Dokümanı & Key',
     kpi_working: 'Çalışan Havuz (5dk)', kpi_discovered: 'Bulunan IP', kpi_trash: 'Çöp Kutusu (5+ Hata)',
     kpi_latency: 'Ort. Gecikme', kpi_routed: 'Başarılı / Hatalı',
     set_pool: '1. Havuz & Tarama Motoru', set_router: '2. Router & Akıllı Kurallar',
@@ -737,7 +784,7 @@ const i18n = {
   },
   en: {
     nav_pool: 'Proxy Pool', nav_lab: 'Request Lab', nav_analytics: 'Analytics & Matrix',
-    nav_finder: 'Finder & Sources', nav_router: 'Router & Gateways', nav_emu: 'Service Emulation', nav_settings: 'Settings & Security',
+    nav_finder: 'Finder & Sources', nav_router: 'Router & Gateways', nav_emu: 'Service Emulation', nav_settings: 'Settings & Security', nav_apidocs: 'API Docs & Keys',
     kpi_working: 'Working Pool (5m)', kpi_discovered: 'Discovered', kpi_trash: 'Trash Bin (5+ Fails)',
     kpi_latency: 'Avg Latency', kpi_routed: 'Routed OK / Fail',
     set_pool: '1. Pool & Scanner Engine', set_router: '2. Router & Smart Auto-Rules',
@@ -771,11 +818,85 @@ function showTab(name, btn) {
   if (name === 'settings') loadSettings();
   if (name === 'analytics') loadAnalytics();
   if (name === 'lab') updateLabSnippets();
+  if (name === 'apidocs') loadApiDocs();
 }
 
-async function api(url, opts) {
+async function api(url, opts = {}) {
+  const key = localStorage.getItem('cp_api_key') || '';
+  if (key) {
+    opts.headers = Object.assign({}, opts.headers || {}, { 'X-Api-Key': key });
+  }
   const r = await fetch(url, opts);
+  if (r.status === 401) {
+    const entered = prompt('Web API Key required. Enter X-Api-Key:');
+    if (entered) {
+      localStorage.setItem('cp_api_key', entered.trim());
+      return api(url, opts);
+    }
+  }
   return r.ok ? r.json() : null;
+}
+
+const apiEndpoints = [
+  ['GET', '/api/summary', 'Pool counts (working, discovered, unchecked, trash), LAN/WAN IPs, active workers & settings', 'curl -s http://127.0.0.1:5050/api/summary'],
+  ['GET', '/api/proxies', 'Filter proxies: ?tier=working|discovered|trash|all &country=US &ipType=Mobile|Residential|Datacenter &tag=cf_ok &maxScore=80 &notBlacklisted=true', 'curl -s "http://127.0.0.1:5050/api/proxies?tier=working&ipType=Mobile"'],
+  ['POST', '/api/proxies/import', 'Import proxies JSON: {"text":"1.2.3.4:8080","protocol":"Http","vip":false}', 'curl -X POST http://127.0.0.1:5050/api/proxies/import -H "Content-Type: application/json" -d \'{"text":"1.2.3.4:8080","protocol":"Http"}\''],
+  ['POST', '/api/proxies/check-tier', 'Trigger batch check for ?tier=working or ?tier=discovered', 'curl -X POST "http://127.0.0.1:5050/api/proxies/check-tier?tier=discovered"'],
+  ['POST', '/api/proxies/tag', 'Add/remove custom tag: {"id":"http://1.2.3.4:8080","tag":"fast","action":"add|remove"}', 'curl -X POST http://127.0.0.1:5050/api/proxies/tag -H "Content-Type: application/json" -d \'{"id":"http://1.2.3.4:8080","tag":"fast","action":"add"}\''],
+  ['POST', '/api/proxies/blacklist', 'Toggle blacklist flag on a proxy (?id=...)', 'curl -X POST "http://127.0.0.1:5050/api/proxies/blacklist?id=http://1.2.3.4:8080"'],
+  ['POST', '/api/proxies/ban', 'Move proxy directly to Trash (?id=...)', 'curl -X POST "http://127.0.0.1:5050/api/proxies/ban?id=http://1.2.3.4:8080"'],
+  ['GET', '/api/proxies/export', 'Export filtered list: ?format=uri|ipport|csv|json|switchyomega|proxifier &tier=working', 'curl -s "http://127.0.0.1:5050/api/proxies/export?format=uri&tier=working"'],
+  ['GET', '/api/proxies/backup', 'Download full pool.json backup', 'curl -o backup.json http://127.0.0.1:5050/api/proxies/backup'],
+  ['POST', '/api/request-lab/send', 'Send raw HTTP request via router, direct or specific proxy', 'curl -X POST http://127.0.0.1:5050/api/request-lab/send -H "Content-Type: application/json" -d \'{"method":"GET","url":"http://httpbin.org/ip","mode":"router"}\''],
+  ['GET', '/api/analytics', '60m telemetry, TopPorts, Country x IP Type matrix, WAF & latency buckets', 'curl -s http://127.0.0.1:5050/api/analytics'],
+  ['POST', '/api/settings', 'Update pool, router policy, security & export settings', 'curl -X POST http://127.0.0.1:5050/api/settings -H "Content-Type: application/json" -d \'{"workingCheckConcurrency":40}\''],
+  ['POST', '/api/settings/toggle', 'Toggle background worker: ?key=autoFind|autoTest|workingMonitor', 'curl -X POST "http://127.0.0.1:5050/api/settings/toggle?key=autoTest"'],
+  ['POST', '/api/router/gateways', 'Add multi-port virtual gateway: {"port":8889,"name":"TR-Mob","countryCode":"TR","requiredIpType":"Mobile"}', 'curl -X POST http://127.0.0.1:5050/api/router/gateways -H "Content-Type: application/json" -d \'{"port":8889,"name":"TR-Mob","countryCode":"TR"}\''],
+  ['GET', '/api/events', 'Server-Sent Events (SSE) live router_log stream', 'curl -N http://127.0.0.1:5050/api/events']
+];
+
+async function loadApiDocs() {
+  const s = await api('/api/summary');
+  const key = (s && s.settings && s.settings.webApiKey) ? s.settings.webApiKey : '';
+  if (key) localStorage.setItem('cp_api_key', key);
+  document.getElementById('docApiKeyInput').value = key;
+  const hdr = key ? ` -H "X-Api-Key: ${key}"` : '';
+  const base = window.location.origin;
+  document.getElementById('docAuthExample').textContent =
+`# Header auth:\ncurl${hdr} ${base}/api/summary\n\n# Bearer or query param:\ncurl -H "Authorization: Bearer ${key || 'YOUR_KEY'}" ${base}/api/proxies?tier=working\ncurl "${base}/api/proxies?tier=working&apiKey=${key || 'YOUR_KEY'}"`;
+
+  const hp = (s && s.router) ? s.router.httpPort : 8888;
+  const sp = (s && s.router) ? s.router.socksPort : 1080;
+  document.getElementById('docRouterExample').textContent =
+`# Standard HTTP Router:\ncurl -x http://127.0.0.1:${hp} http://httpbin.org/ip\n\n# Targeted Mobile / Country / Sticky Session:\ncurl -x http://user-country-US-iptype-mobile-session-s1:pass@127.0.0.1:${hp} http://httpbin.org/ip\n\n# SOCKS5 Router:\ncurl --socks5 127.0.0.1:${sp} http://httpbin.org/ip`;
+
+  document.getElementById('apiDocsRows').innerHTML = apiEndpoints.map(([m, path, desc, ex], i) => {
+    const fullEx = ex.replace('http://127.0.0.1:5050', base).replace('curl ', 'curl' + hdr + ' ');
+    return `<tr>
+      <td><span class="pill ${m === 'GET' ? 'alive' : 'proto'}">${m}</span></td>
+      <td><code>${path}</code></td>
+      <td style="font-size:12px;color:var(--muted)">${desc}</td>
+      <td><button class="btn" onclick="copyDocCmd(${i})">Copy cURL</button></td>
+    </tr>`;
+  }).join('');
+  window._docCmds = apiEndpoints.map(e => e[3].replace('http://127.0.0.1:5050', base).replace('curl ', 'curl' + hdr + ' '));
+}
+
+function copyDocCmd(i) { if (window._docCmds && window._docCmds[i]) navigator.clipboard.writeText(window._docCmds[i]); }
+async function saveDocApiKey() {
+  const k = document.getElementById('docApiKeyInput').value.trim();
+  await api('/api/settings', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ webApiKey: k }) });
+  if (k) localStorage.setItem('cp_api_key', k); else localStorage.removeItem('cp_api_key');
+  loadApiDocs();
+}
+async function genSaveApiKey() {
+  const k = 'cp_' + Array.from(crypto.getRandomValues(new Uint8Array(12))).map(b => b.toString(16).padStart(2,'0')).join('');
+  document.getElementById('docApiKeyInput').value = k;
+  await saveDocApiKey();
+}
+async function clearDocApiKey() {
+  document.getElementById('docApiKeyInput').value = '';
+  await saveDocApiKey();
 }
 
 async function refreshSummary() {
