@@ -60,6 +60,7 @@
   <button class="active" onclick="showTab('pool', this)">Proxy Pool</button>
   <button onclick="showTab('finder', this)">Finder &amp; Sources</button>
   <button onclick="showTab('router', this)">Router &amp; Live Logs</button>
+  <button onclick="showTab('settings', this)">Settings</button>
 </nav>
 
 <main>
@@ -81,6 +82,9 @@
         <option value="Https">HTTPS</option>
         <option value="Socks5">SOCKS5</option>
         <option value="Socks4">SOCKS4</option>
+      </select>
+      <select id="fCountry" onchange="loadProxies()">
+        <option value="">All Countries</option>
       </select>
       <label style="font-size:13px;display:flex;align-items:center;gap:5px;">
         <input type="checkbox" id="fAlive" onchange="loadProxies()"/> Alive Only
@@ -121,8 +125,20 @@
       <button class="btn green" onclick="runFinder(true)">🔍 Fetch Sources &amp; Auto-Check</button>
       <button class="btn primary" onclick="runFinder(false)">Fetch Only</button>
     </div>
+    <div class="card" style="margin-bottom:14px">
+      <div class="toolbar" style="margin-bottom:0">
+        <input id="srcName" placeholder="Source Name" style="width:180px"/>
+        <input id="srcUrl" placeholder="https://raw.githubusercontent.com/.../proxies.txt" style="flex:1"/>
+        <select id="srcProto">
+          <option value="Http">HTTP</option>
+          <option value="Socks5">SOCKS5</option>
+          <option value="Socks4">SOCKS4</option>
+        </select>
+        <button class="btn green" onclick="addSource()">+ Add Source</button>
+      </div>
+    </div>
     <table>
-      <thead><tr><th>Name</th><th>Protocol</th><th>URL</th><th>Last Found</th><th>Enabled</th></tr></thead>
+      <thead><tr><th>Name</th><th>Protocol</th><th>URL</th><th>Last Found</th><th>Enabled</th><th>Actions</th></tr></thead>
       <tbody id="sourceRows"></tbody>
     </table>
   </section>
@@ -164,6 +180,22 @@
       <tbody id="logRows"></tbody>
     </table>
   </section>
+
+  <!-- TAB: SETTINGS -->
+  <section id="tab-settings" class="hidden">
+    <div class="card" style="max-width:640px">
+      <h3 style="margin-top:0">Checker &amp; Pool Settings</h3>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px">
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Test URL</div><input id="sTestUrl" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Concurrency</div><input id="sConc" type="number" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Timeout (ms)</div><input id="sTimeout" type="number" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Auto-Find Interval (min, 0=off)</div><input id="sAutoFind" type="number" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Health Check Interval (min)</div><input id="sHealth" type="number" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Quarantine After Fails</div><input id="sQuarantine" type="number" style="width:100%"/></div>
+      </div>
+      <button class="btn primary" onclick="saveSettings()">Save Settings</button>
+    </div>
+  </section>
 </main>
 
 <script>
@@ -174,6 +206,7 @@ function showTab(name, btn) {
   btn.classList.add('active');
   if (name === 'finder') loadSources();
   if (name === 'router') loadRouter();
+  if (name === 'settings') loadSettings();
 }
 
 async function api(url, opts) {
@@ -195,13 +228,21 @@ async function refreshSummary() {
   rs.className = 'badge ' + (s.router.isRunning ? 'ok' : 'off');
   const cb = document.getElementById('hdrCheckBadge');
   cb.textContent = s.isChecking ? `Checking ${s.checkedCount}/${s.checkTotal}` : 'Idle';
+
+  const cf = document.getElementById('fCountry');
+  const prev = cf.value;
+  if (s.countries && s.countries.length) {
+    cf.innerHTML = '<option value="">All Countries</option>' + s.countries.map(c => `<option value="${c}">${c}</option>`).join('');
+    cf.value = prev;
+  }
 }
 
 async function loadProxies() {
   const q = encodeURIComponent(document.getElementById('fSearch').value || '');
   const proto = encodeURIComponent(document.getElementById('fProto').value || '');
+  const country = encodeURIComponent(document.getElementById('fCountry').value || '');
   const alive = document.getElementById('fAlive').checked;
-  const rows = await api(`/api/proxies?q=${q}&proto=${proto}&aliveOnly=${alive}`);
+  const rows = await api(`/api/proxies?q=${q}&proto=${proto}&country=${country}&aliveOnly=${alive}`);
   if (!rows) return;
   const tbody = document.getElementById('poolRows');
   tbody.innerHTML = rows.map(p => `
@@ -216,6 +257,7 @@ async function loadProxies() {
       <td>${p.source}</td>
       <td>
         <button class="btn" onclick="checkOne('${p.id}')">Test</button>
+        <button class="btn" onclick="navigator.clipboard.writeText('${p.uriString}')">📋</button>
         <button class="btn" onclick="pinOne('${p.id}')">📌</button>
         <button class="btn red" onclick="delOne('${p.id}')">✕</button>
       </td>
@@ -239,10 +281,46 @@ async function toggleRouter() { await api('/api/router/toggle', { method:'POST' 
 async function loadSources() {
   const list = await api('/api/sources');
   if (!list) return;
-  document.getElementById('sourceRows').innerHTML = list.map(s => `
+  document.getElementById('sourceRows').innerHTML = list.map((s, idx) => `
     <tr><td><b>${s.name}</b></td><td><span class="pill proto">${s.defaultProtocol}</span></td>
-    <td><code>${s.url}</code></td><td>${s.lastFoundCount}</td><td>${s.enabled ? '✅' : '❌'}</td></tr>
+    <td><code>${s.url}</code></td><td>${s.lastFoundCount}</td><td>${s.enabled ? '✅' : '❌'}</td>
+    <td>
+      <button class="btn" onclick="toggleSource(${idx})">⏯</button>
+      <button class="btn red" onclick="delSource(${idx})">✕</button>
+    </td></tr>
   `).join('');
+}
+async function addSource() {
+  const name = document.getElementById('srcName').value.trim() || 'Custom';
+  const url = document.getElementById('srcUrl').value.trim();
+  const defaultProtocol = document.getElementById('srcProto').value;
+  if (!url) return;
+  await api('/api/sources', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name, url, defaultProtocol, enabled: true }) });
+  document.getElementById('srcUrl').value = '';
+  loadSources();
+}
+async function toggleSource(idx) { await api('/api/sources/toggle?index=' + idx, { method:'POST' }); loadSources(); }
+async function delSource(idx) { await api('/api/sources/' + idx, { method:'DELETE' }); loadSources(); }
+async function loadSettings() {
+  const s = await api('/api/summary');
+  if (!s || !s.settings) return;
+  document.getElementById('sTestUrl').value = s.settings.testUrl || '';
+  document.getElementById('sConc').value = s.settings.checkConcurrency;
+  document.getElementById('sTimeout').value = s.settings.checkTimeoutMs;
+  document.getElementById('sAutoFind').value = s.settings.autoFindIntervalMinutes;
+  document.getElementById('sHealth').value = s.settings.healthCheckIntervalMinutes;
+  document.getElementById('sQuarantine').value = s.settings.quarantineAfterFails;
+}
+async function saveSettings() {
+  await api('/api/settings', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+    testUrl: document.getElementById('sTestUrl').value,
+    checkConcurrency: +document.getElementById('sConc').value,
+    checkTimeoutMs: +document.getElementById('sTimeout').value,
+    autoFindIntervalMinutes: +document.getElementById('sAutoFind').value,
+    healthCheckIntervalMinutes: +document.getElementById('sHealth').value,
+    quarantineAfterFails: +document.getElementById('sQuarantine').value
+  }) });
+  refreshSummary();
 }
 async function runFinder(autoCheck) { await api(`/api/finder/run?autoCheck=${autoCheck}`, { method:'POST' }); loadSources(); loadProxies(); refreshSummary(); }
 

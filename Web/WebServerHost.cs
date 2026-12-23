@@ -49,18 +49,36 @@ public class WebServerHost
         {
             var all = _pool.GetAll();
             var alive = all.Where(p => p.IsAlive && !p.IsQuarantined).ToList();
+            var countries = alive.Where(p => !string.IsNullOrWhiteSpace(p.CountryCode))
+                .Select(p => p.CountryCode).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(c => c).ToList();
             return Results.Ok(new
             {
                 Total = all.Count,
                 Alive = alive.Count,
                 Quarantined = all.Count(p => p.IsQuarantined),
                 AvgLatencyMs = alive.Count > 0 ? (int)alive.Average(p => p.LatencyMs) : 0,
+                Countries = countries,
                 IsChecking,
                 CheckedCount,
                 CheckTotal,
                 Router = _router.GetStats(),
                 Settings = _pool.Settings
             });
+        });
+
+        _app.MapPost("/api/settings", async (HttpRequest req) =>
+        {
+            var updated = await JsonSerializer.DeserializeAsync<PoolSettings>(req.Body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (updated == null) return Results.BadRequest();
+            _pool.Settings.CheckConcurrency = Math.Clamp(updated.CheckConcurrency, 5, 300);
+            _pool.Settings.CheckTimeoutMs = Math.Clamp(updated.CheckTimeoutMs, 1000, 30000);
+            _pool.Settings.AutoFindIntervalMinutes = Math.Clamp(updated.AutoFindIntervalMinutes, 0, 1440);
+            _pool.Settings.HealthCheckIntervalMinutes = Math.Clamp(updated.HealthCheckIntervalMinutes, 1, 1440);
+            _pool.Settings.QuarantineAfterFails = Math.Clamp(updated.QuarantineAfterFails, 1, 20);
+            if (!string.IsNullOrWhiteSpace(updated.TestUrl))
+                _pool.Settings.TestUrl = updated.TestUrl.Trim();
+            _pool.Save();
+            return Results.Ok(_pool.Settings);
         });
 
         // Proxies CRUD & operations
@@ -183,6 +201,22 @@ public class WebServerHost
             var src = await JsonSerializer.DeserializeAsync<ProxySourceConfig>(req.Body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
             if (src == null || string.IsNullOrWhiteSpace(src.Url)) return Results.BadRequest();
             _pool.Sources.Add(src);
+            _pool.Save();
+            return Results.Ok(_pool.Sources);
+        });
+
+        _app.MapPost("/api/sources/toggle", (int index) =>
+        {
+            if (index < 0 || index >= _pool.Sources.Count) return Results.NotFound();
+            _pool.Sources[index].Enabled = !_pool.Sources[index].Enabled;
+            _pool.Save();
+            return Results.Ok(_pool.Sources);
+        });
+
+        _app.MapDelete("/api/sources/{index:int}", (int index) =>
+        {
+            if (index < 0 || index >= _pool.Sources.Count) return Results.NotFound();
+            _pool.Sources.RemoveAt(index);
             _pool.Save();
             return Results.Ok(_pool.Sources);
         });

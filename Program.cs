@@ -17,19 +17,20 @@ public static class Program
         var fileOpt = new Option<FileInfo?>("--file", "File containing proxy list (one per line)");
         var timeoutOpt = new Option<int>("--timeout", () => 5000, "Timeout in ms");
         var concOpt = new Option<int>("--concurrency", () => 40, "Concurrent checks");
+        var testUrlOpt = new Option<string?>("--url", () => null, "Custom target URL to verify proxy against");
         var checkCmd = new Command("check", "Check a single proxy or a file list")
         {
-            proxyArg, fileOpt, timeoutOpt, concOpt
+            proxyArg, fileOpt, timeoutOpt, concOpt, testUrlOpt
         };
-        checkCmd.SetHandler(async (proxy, file, timeout, conc) =>
+        checkCmd.SetHandler(async (proxy, file, timeout, conc, url) =>
         {
             if (!string.IsNullOrWhiteSpace(proxy))
-                await RunSingleCheckAsync(proxy, timeout);
+                await RunSingleCheckAsync(proxy, timeout, url);
             else if (file != null)
-                await RunFileCheckAsync(file, timeout, conc);
+                await RunFileCheckAsync(file, timeout, conc, url);
             else
                 AnsiConsole.MarkupLine("[red]Provide a proxy address or --file <path>.[/]");
-        }, proxyArg, fileOpt, timeoutOpt, concOpt);
+        }, proxyArg, fileOpt, timeoutOpt, concOpt, testUrlOpt);
 
         // 2. find command
         var autoCheckOpt = new Option<bool>("--check", () => false, "Automatically check newly discovered proxies");
@@ -90,6 +91,16 @@ public static class Program
             await RunServeAsync(httpPort, socksPort, webPort, allowLan, openBrowser);
         }, httpPortOpt, socksPortOpt, webPortOpt, lanOpt, openOpt);
 
+        // 5. tui command (Interactive Live Console Dashboard + Router + Web UI)
+        var tuiCmd = new Command("tui", "Launch live interactive Console TUI Dashboard with Router & Web UI")
+        {
+            httpPortOpt, socksPortOpt, webPortOpt, lanOpt
+        };
+        tuiCmd.SetHandler(async (httpPort, socksPort, webPort, allowLan) =>
+        {
+            await RunTuiAsync(httpPort, socksPort, webPort, allowLan);
+        }, httpPortOpt, socksPortOpt, webPortOpt, lanOpt);
+
         // Backward compatibility: allow `checkproxy 1.2.3.4:8080` directly on root
         root.AddArgument(proxyArg);
         root.AddOption(fileOpt);
@@ -97,22 +108,23 @@ public static class Program
         root.SetHandler(async (proxy, file, timeout) =>
         {
             if (!string.IsNullOrWhiteSpace(proxy))
-                await RunSingleCheckAsync(proxy, timeout);
+                await RunSingleCheckAsync(proxy, timeout, null);
             else if (file != null)
-                await RunFileCheckAsync(file, timeout, 40);
+                await RunFileCheckAsync(file, timeout, 40, null);
             else
-                AnsiConsole.MarkupLine("[cyan]CheckProxy v2.0[/] — Run [bold]CheckProxy serve --open[/] for Router + Web UI, or [bold]CheckProxy --help[/].");
+                AnsiConsole.MarkupLine("[cyan]CheckProxy v2.1[/] — Run [bold]CheckProxy serve --open[/] (Web UI + Router), [bold]CheckProxy tui[/] (Live Console), or [bold]CheckProxy --help[/].");
         }, proxyArg, fileOpt, timeoutOpt);
 
         root.AddCommand(checkCmd);
         root.AddCommand(findCmd);
         root.AddCommand(poolCmd);
         root.AddCommand(serveCmd);
+        root.AddCommand(tuiCmd);
 
         return await root.InvokeAsync(args);
     }
 
-    private static async Task RunSingleCheckAsync(string proxyInput, int timeoutMs)
+    private static async Task RunSingleCheckAsync(string proxyInput, int timeoutMs, string? customUrl = null)
     {
         if (!ProxyFinder.TryParseSingle(proxyInput, ProxyProtocol.Http, "cli", out var candidate))
         {
@@ -121,7 +133,9 @@ public static class Program
         }
 
         var checker = new ProxyCheckerService();
-        var info = await checker.CheckAsync(candidate, timeoutMs, detectProtocolIfUnknown: !proxyInput.Contains("://"));
+        var info = await checker.CheckAsync(candidate, timeoutMs,
+            testUrl: string.IsNullOrWhiteSpace(customUrl) ? "http://httpbin.org/headers" : customUrl,
+            detectProtocolIfUnknown: !proxyInput.Contains("://"));
 
         var table = new Table().Border(TableBorder.Rounded);
         table.AddColumn("Property");
@@ -137,7 +151,7 @@ public static class Program
         AnsiConsole.Write(table);
     }
 
-    private static async Task RunFileCheckAsync(FileInfo file, int timeoutMs, int concurrency)
+    private static async Task RunFileCheckAsync(FileInfo file, int timeoutMs, int concurrency, string? customUrl = null)
     {
         if (!file.Exists)
         {
@@ -151,7 +165,7 @@ public static class Program
 
         var pool = new ProxyPool();
         pool.UpsertRange(entries);
-        await RunProgressCheckAsync(pool, new ProxyCheckerService(), entries, timeoutMs, concurrency);
+        await RunProgressCheckAsync(pool, new ProxyCheckerService(), entries, timeoutMs, concurrency, customUrl);
     }
 
     private static async Task RunProgressCheckAsync(
@@ -159,7 +173,8 @@ public static class Program
         ProxyCheckerService checker,
         List<ProxyEntry> targets,
         int? timeoutOverride = null,
-        int? concOverride = null)
+        int? concOverride = null,
+        string? urlOverride = null)
     {
         if (targets.Count == 0)
         {
@@ -169,12 +184,13 @@ public static class Program
 
         int timeout = timeoutOverride ?? pool.Settings.CheckTimeoutMs;
         int conc = concOverride ?? pool.Settings.CheckConcurrency;
+        string url = string.IsNullOrWhiteSpace(urlOverride) ? pool.Settings.TestUrl : urlOverride;
         List<ProxyEntry> checkedList = new();
 
         await AnsiConsole.Progress().StartAsync(async ctx =>
         {
             var task = ctx.AddTask("[cyan]Checking proxies[/]", maxValue: targets.Count);
-            checkedList = await checker.CheckBatchAsync(targets, conc, timeout, pool.Settings.TestUrl, (item, done, _) =>
+            checkedList = await checker.CheckBatchAsync(targets, conc, timeout, url, (item, done, _) =>
             {
                 task.Value = done;
             });
@@ -240,8 +256,118 @@ public static class Program
             }
         }, cts.Token);
 
+        // Background Auto-Finder Scheduler
+        _ = Task.Run(async () =>
+        {
+            while (!cts.Token.IsCancellationRequested)
+            {
+                int mins = pool.Settings.AutoFindIntervalMinutes;
+                if (mins <= 0) mins = 30;
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMinutes(mins), cts.Token);
+                    if (pool.Settings.AutoFindIntervalMinutes <= 0) continue;
+                    var found = await ProxyFinder.FetchFromSourcesAsync(pool.Sources, cts.Token);
+                    int added = pool.UpsertRange(found);
+                    if (added > 0)
+                    {
+                        var toCheck = pool.GetAll().Where(p => p.LastCheckedUtc == null).Take(300).ToList();
+                        var res = await checker.CheckBatchAsync(toCheck, pool.Settings.CheckConcurrency, pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
+                        pool.UpsertRange(res, preserveStats: false);
+                    }
+                }
+                catch (OperationCanceledException) { break; }
+                catch { }
+            }
+        }, cts.Token);
+
         try { await Task.Delay(Timeout.Infinite, cts.Token); }
         catch (OperationCanceledException) { }
+
+        router.Stop();
+        await web.StopAsync();
+    }
+
+    private static async Task RunTuiAsync(int httpPort, int socksPort, int webPort, bool allowLan)
+    {
+        var pool = new ProxyPool();
+        pool.Router.HttpPort = httpPort;
+        pool.Router.SocksPort = socksPort;
+        pool.Router.AllowLan = allowLan;
+        pool.Save();
+
+        var checker = new ProxyCheckerService();
+        var router = new ProxyRouter(pool);
+        var web = new WebServerHost(pool, checker, router);
+
+        using var cts = new CancellationTokenSource();
+        router.Start();
+        await web.StartAsync(webPort, allowLan, cts.Token);
+
+        string lastAction = "Ready. Keys: [F] Find  [C] Check Unchecked  [K] Clean Dead  [R] Toggle Router  [Q] Quit";
+
+        await AnsiConsole.Live(new Panel("Starting..."))
+            .AutoClear(true)
+            .StartAsync(async ctx =>
+            {
+                while (!cts.Token.IsCancellationRequested)
+                {
+                    if (Console.KeyAvailable)
+                    {
+                        var key = Console.ReadKey(intercept: true).Key;
+                        if (key == ConsoleKey.Q) { cts.Cancel(); break; }
+                        else if (key == ConsoleKey.R)
+                        {
+                            if (router.IsRunning) router.Stop(); else router.Start();
+                            lastAction = router.IsRunning ? "Router started." : "Router stopped.";
+                        }
+                        else if (key == ConsoleKey.K)
+                        {
+                            int rm = pool.RemoveDead();
+                            lastAction = $"Cleaned {rm} dead proxies.";
+                        }
+                        else if (key == ConsoleKey.F)
+                        {
+                            lastAction = "Fetching proxy sources...";
+                            _ = Task.Run(async () =>
+                            {
+                                var found = await ProxyFinder.FetchFromSourcesAsync(pool.Sources, cts.Token);
+                                int added = pool.UpsertRange(found);
+                                lastAction = $"Finder finished: {found.Count} found, {added} new.";
+                            }, cts.Token);
+                        }
+                        else if (key == ConsoleKey.C)
+                        {
+                            var targets = pool.GetAll().Where(p => p.LastCheckedUtc == null).Take(300).ToList();
+                            if (targets.Count == 0) targets = pool.GetAll().Take(150).ToList();
+                            lastAction = $"Checking {targets.Count} proxies...";
+                            _ = Task.Run(async () =>
+                            {
+                                await checker.CheckBatchAsync(targets, pool.Settings.CheckConcurrency, pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl,
+                                    (item, done, tot) => { pool.UpsertRange(new[] { item }, false); lastAction = $"Checked {done}/{tot}..."; }, cts.Token);
+                                lastAction = "Batch check complete.";
+                            }, cts.Token);
+                        }
+                    }
+
+                    var all = pool.GetAll();
+                    var alive = pool.GetAlive();
+                    var layout = new Table().Border(TableBorder.Rounded).Expand();
+                    layout.AddColumn($"[cyan]CheckProxy TUI[/] | Web: [green]http://127.0.0.1:{webPort}[/] | HTTP: [yellow]:{httpPort}[/] | SOCKS5: [yellow]:{socksPort}[/]");
+
+                    var statsLine = $"Pool: [bold]{all.Count}[/] total | [green]{alive.Count} alive[/] | Router: {(router.IsRunning ? "[green]ON[/]" : "[red]OFF[/]")} | [dim]{Markup.Escape(lastAction)}[/]";
+                    layout.AddRow(statsLine);
+
+                    var topTable = new Table().Border(TableBorder.Simple).Expand();
+                    topTable.AddColumn("Address"); topTable.AddColumn("Proto"); topTable.AddColumn("Latency"); topTable.AddColumn("Score"); topTable.AddColumn("Anonymity"); topTable.AddColumn("Country");
+                    foreach (var p in alive.Take(12))
+                        topTable.AddRow(p.Address, p.Protocol.ToString(), $"{p.LatencyMs} ms", $"{p.Score}", p.Anonymity.ToString(), $"{p.CountryCode} {p.Country}".Trim());
+
+                    layout.AddRow(topTable);
+                    ctx.UpdateTarget(layout);
+                    await Task.Delay(500, cts.Token);
+                }
+            });
 
         router.Stop();
         await web.StopAsync();
