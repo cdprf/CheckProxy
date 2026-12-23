@@ -47,6 +47,10 @@ public class ProxyEntry
 
     public bool IsAlive { get; set; }
     public int LatencyMs { get; set; }
+    public double BandwidthKbps { get; set; }
+    public bool? TlsVerified { get; set; }
+    public bool SupportsUdp { get; set; }
+    public List<string> Tags { get; set; } = new();
     public double Score { get; set; }
     public int SuccessCount { get; set; }
     public int FailCount { get; set; }

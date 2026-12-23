@@ -167,6 +167,24 @@ public class WebServerHost
             return Results.Ok(res);
         });
 
+        _app.MapPost("/api/proxies/benchmark", async (string? id) =>
+        {
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                var match = _pool.GetAll().FirstOrDefault(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+                if (match == null) return Results.NotFound();
+                await _checker.RunQualityBenchmarkAsync(match, Math.Max(_pool.Settings.CheckTimeoutMs, 7000));
+                _pool.Save();
+                return Results.Ok(match);
+            }
+
+            var topAlive = _pool.GetAlive().Take(25).ToList();
+            foreach (var p in topAlive)
+                await _checker.RunQualityBenchmarkAsync(p, Math.Max(_pool.Settings.CheckTimeoutMs, 7000));
+            _pool.Save();
+            return Results.Ok(new { Benchmarked = topAlive.Count });
+        });
+
         _app.MapPost("/api/proxies/pin", (string id) =>
         {
             var match = _pool.GetAll().FirstOrDefault(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase));

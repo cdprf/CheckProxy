@@ -1,0 +1,63 @@
+{
+  "Proxies": [],
+  "Sources": [
+    {
+      "Name": "TheSpeedX HTTP",
+      "Url": "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt",
+      "DefaultProtocol": "Http",
+      "Enabled": true,
+      "LastFetchedUtc": null,
+      "LastFoundCount": 0
+    },
+    {
+      "Name": "TheSpeedX SOCKS5",
+      "Url": "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/socks5.txt",
+      "DefaultProtocol": "Socks5",
+      "Enabled": true,
+      "LastFetchedUtc": null,
+      "LastFoundCount": 0
+    },
+    {
+      "Name": "TheSpeedX SOCKS4",
+      "Url": "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/socks4.txt",
+      "DefaultProtocol": "Socks4",
+      "Enabled": true,
+      "LastFetchedUtc": null,
+      "LastFoundCount": 0
+    },
+    {
+      "Name": "Monosans HTTP",
+      "Url": "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt",
+      "DefaultProtocol": "Http",
+      "Enabled": true,
+      "LastFetchedUtc": null,
+      "LastFoundCount": 0
+    },
+    {
+      "Name": "Monosans SOCKS5",
+      "Url": "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks5.txt",
+      "DefaultProtocol": "Socks5",
+      "Enabled": true,
+      "LastFetchedUtc": null,
+      "LastFoundCount": 0
+    }
+  ],
+  "Router": {
+    "Enabled": true,
+    "HttpPort": 18888,
+    "SocksPort": 11080,
+    "AllowLan": false,
+    "Strategy": "BestScore",
+    "StickySeconds": 120,
+    "MaxRetries": 3,
+    "Rules": []
+  },
+  "Settings": {
+    "CheckConcurrency": 60,
+    "CheckTimeoutMs": 5000,
+    "AutoFindIntervalMinutes": 30,
+    "HealthCheckIntervalMinutes": 10,
+    "QuarantineAfterFails": 3,
+    "TestUrl": "http://httpbin.org/headers"
+  }
+}

@@ -16,9 +16,48 @@ public class ProxyCheckerService
     })
     { Timeout = TimeSpan.FromSeconds(6) };
 
-    private static readonly ConcurrentDictionary<string, (string Country, string Code, string Asn)> GeoCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, (string Country, string Code, string Asn)> GeoCache = LoadGeoCache();
+    private static readonly string GeoCachePath = Path.Combine(AppContext.BaseDirectory, "data", "geocache.json");
+    private static readonly object GeoSaveLock = new();
     private static string? _localPublicIp;
     private static DateTime _localIpFetchedAt = DateTime.MinValue;
+
+    private static ConcurrentDictionary<string, (string Country, string Code, string Asn)> LoadGeoCache()
+    {
+        var dict = new ConcurrentDictionary<string, (string, string, string)>(StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, "data", "geocache.json");
+            if (File.Exists(path))
+            {
+                var parsed = JsonSerializer.Deserialize<Dictionary<string, string[]>>(File.ReadAllText(path));
+                if (parsed != null)
+                {
+                    foreach (var kv in parsed)
+                    {
+                        if (kv.Value.Length >= 3)
+                            dict[kv.Key] = (kv.Value[0], kv.Value[1], kv.Value[2]);
+                    }
+                }
+            }
+        }
+        catch { }
+        return dict;
+    }
+
+    private static void SaveGeoCache()
+    {
+        lock (GeoSaveLock)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(GeoCachePath)!);
+                var serializable = GeoCache.ToDictionary(kv => kv.Key, kv => new[] { kv.Value.Country, kv.Value.Code, kv.Value.Asn });
+                File.WriteAllText(GeoCachePath, JsonSerializer.Serialize(serializable));
+            }
+            catch { }
+        }
+    }
 
     public static async Task<string?> GetLocalPublicIpAsync(CancellationToken ct = default)
     {
@@ -77,13 +116,26 @@ public class ProxyCheckerService
             if (!string.IsNullOrWhiteSpace(entry.Username))
                 webProxy.Credentials = new NetworkCredential(entry.Username, entry.Password ?? "");
 
+            bool tlsMitmDetected = false;
             using var handler = new SocketsHttpHandler
             {
                 Proxy = webProxy,
                 UseProxy = true,
                 PooledConnectionLifetime = TimeSpan.Zero,
                 ConnectTimeout = TimeSpan.FromMilliseconds(timeoutMs),
-                AllowAutoRedirect = false
+                AllowAutoRedirect = false,
+                SslOptions = new System.Net.Security.SslClientAuthenticationOptions
+                {
+                    RemoteCertificateValidationCallback = (_, _, _, sslErrors) =>
+                    {
+                        if (sslErrors != System.Net.Security.SslPolicyErrors.None)
+                        {
+                            tlsMitmDetected = true;
+                            return false;
+                        }
+                        return true;
+                    }
+                }
             };
 
             using var client = new HttpClient(handler)
@@ -111,9 +163,20 @@ public class ProxyCheckerService
             // Try to parse httpbin /headers JSON for anonymity & outgoing IP
             ParseJudgeBody(entry, body, await GetLocalPublicIpAsync(ct));
 
-            // Test HTTPS CONNECT capability if HTTP succeeded
+            // Test HTTPS CONNECT capability + TLS integrity if HTTP succeeded
             if (entry.Protocol == ProxyProtocol.Http && await ProbeHttpsConnectAsync(client, ct))
+            {
                 entry.Protocol = ProxyProtocol.Https;
+                entry.TlsVerified = !tlsMitmDetected;
+                if (tlsMitmDetected && !entry.Tags.Contains("tls_mitm"))
+                    entry.Tags.Add("tls_mitm");
+            }
+            else if (entry.Protocol == ProxyProtocol.Socks5)
+            {
+                entry.SupportsUdp = await ProbeSocks5UdpAsync(entry.Host, entry.Port, timeoutMs, ct);
+                if (entry.SupportsUdp && !entry.Tags.Contains("udp_ok"))
+                    entry.Tags.Add("udp_ok");
+            }
 
             if (!string.IsNullOrWhiteSpace(entry.OutgoingIp))
             {
@@ -283,11 +346,98 @@ public class ProxyCheckerService
                 var asn = r.TryGetProperty("as", out var ap) ? (ap.GetString() ?? "") : "";
                 var res = (c, cc, asn);
                 GeoCache[ip] = res;
+                SaveGeoCache();
                 return res;
             }
         }
         catch { }
 
         return ("", "", "");
+    }
+
+    /// <summary>
+    /// Measures real download throughput (KB/s) and checks Cloudflare / Google WAF compatibility.
+    /// </summary>
+    public async Task<ProxyEntry> RunQualityBenchmarkAsync(ProxyEntry candidate, int timeoutMs = 8000, CancellationToken ct = default)
+    {
+        var proxyUri = new Uri(candidate.UriString);
+        var webProxy = new WebProxy(proxyUri);
+        if (!string.IsNullOrWhiteSpace(candidate.Username))
+            webProxy.Credentials = new NetworkCredential(candidate.Username, candidate.Password ?? "");
+
+        bool tlsError = false;
+        using var handler = new SocketsHttpHandler
+        {
+            Proxy = webProxy,
+            UseProxy = true,
+            PooledConnectionLifetime = TimeSpan.Zero,
+            ConnectTimeout = TimeSpan.FromMilliseconds(timeoutMs),
+            SslOptions = new System.Net.Security.SslClientAuthenticationOptions
+            {
+                RemoteCertificateValidationCallback = (_, _, _, errs) =>
+                {
+                    if (errs != System.Net.Security.SslPolicyErrors.None) { tlsError = true; return false; }
+                    return true;
+                }
+            }
+        };
+
+        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromMilliseconds(timeoutMs) };
+
+        // 1. Bandwidth test (32 KB payload)
+        try
+        {
+            var sw = Stopwatch.StartNew();
+            var bytes = await client.GetByteArrayAsync("http://httpbin.org/bytes/32768", ct);
+            sw.Stop();
+            if (bytes.Length > 0 && sw.Elapsed.TotalSeconds > 0)
+                candidate.BandwidthKbps = Math.Round((bytes.Length / 1024.0) / sw.Elapsed.TotalSeconds, 1);
+        }
+        catch { }
+
+        // 2. Cloudflare WAF probe
+        try
+        {
+            using var cfResp = await client.GetAsync("https://www.cloudflare.com/cdn-cgi/trace", ct);
+            if (cfResp.IsSuccessStatusCode && !candidate.Tags.Contains("cf_ok"))
+                candidate.Tags.Add("cf_ok");
+        }
+        catch { }
+
+        // 3. Google 204 probe
+        try
+        {
+            using var gResp = await client.GetAsync("https://www.google.com/generate_204", ct);
+            if ((int)gResp.StatusCode == 204 && !candidate.Tags.Contains("google_ok"))
+                candidate.Tags.Add("google_ok");
+        }
+        catch { }
+
+        candidate.TlsVerified = !tlsError;
+        candidate.RecalculateScore();
+        return candidate;
+    }
+
+    private static async Task<bool> ProbeSocks5UdpAsync(string host, int port, int timeoutMs, CancellationToken ct)
+    {
+        try
+        {
+            using var tcp = new TcpClient();
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(Math.Min(timeoutMs, 2500));
+            await tcp.ConnectAsync(host, port, cts.Token);
+            var stream = tcp.GetStream();
+            await stream.WriteAsync(new byte[] { 0x05, 0x01, 0x00 }, cts.Token);
+            var greet = new byte[2];
+            if (await stream.ReadAsync(greet, cts.Token) < 2 || greet[0] != 0x05 || greet[1] != 0x00)
+                return false;
+
+            // CMD = 0x03 (UDP ASSOCIATE)
+            await stream.WriteAsync(new byte[] { 0x05, 0x03, 0x00, 0x01, 0, 0, 0, 0, 0, 0 }, cts.Token);
+            var resp = new byte[4];
+            int r = await stream.ReadAsync(resp, cts.Token);
+            return r >= 2 && resp[0] == 0x05 && resp[1] == 0x00;
+        }
+        catch { return false; }
     }
 }

@@ -93,6 +93,7 @@
       </label>
       <button class="btn primary" onclick="checkAll(false)">✔ Check All</button>
       <button class="btn" onclick="checkAll(true)">Check Unchecked</button>
+      <button class="btn" onclick="benchmarkTop()" title="Run Speedtest, Cloudflare/Google WAF & TLS check on top 25">⚡ Speed &amp; WAF Test</button>
       <button class="btn amber" onclick="cleanDead()">🧹 Clean Dead</button>
       <button class="btn" onclick="window.open('/api/proxies/export?format=txt')">📤 Export TXT</button>
       <button class="btn" onclick="window.open('/api/proxies/export?format=json')">📤 Export JSON</button>
@@ -113,8 +114,8 @@
     <table>
       <thead>
         <tr>
-          <th>Address</th><th>Protocol</th><th>Status</th><th>Latency</th><th>Score</th>
-          <th>Anonymity</th><th>Country / ASN</th><th>Source</th><th>Actions</th>
+          <th>Address</th><th>Protocol</th><th>Status</th><th>Latency / Speed</th><th>Score</th>
+          <th>Anonymity / Tags</th><th>Country / ASN</th><th>Source</th><th>Actions</th>
         </tr>
       </thead>
       <tbody id="poolRows"></tbody>
@@ -328,13 +329,14 @@ async function loadProxies() {
       <td><code>${p.address}</code> ${p.pinned ? '📌' : ''}</td>
       <td><span class="pill proto">${p.protocol}</span></td>
       <td><span class="pill ${p.isAlive ? 'alive' : 'dead'}">${p.isAlive ? 'Alive' : (p.isQuarantined ? 'Quarantined' : 'Dead')}</span></td>
-      <td>${p.latencyMs} ms</td>
+      <td>${p.latencyMs} ms ${p.bandwidthKbps > 0 ? `<br><span style="color:var(--cyan);font-size:11px">${p.bandwidthKbps} KB/s</span>` : ''}</td>
       <td><b>${p.score}</b></td>
-      <td>${p.anonymity}</td>
+      <td>${p.anonymity} ${(p.tags || []).map(t => `<span class="pill proto">${t}</span>`).join(' ')}</td>
       <td>${p.countryCode || ''} ${p.country || ''} <span style="color:var(--muted)">${p.asn || ''}</span></td>
       <td>${p.source}</td>
       <td>
         <button class="btn" onclick="checkOne('${p.id}')">Test</button>
+        <button class="btn" onclick="benchmarkOne('${p.id}')" title="Speed & WAF">⚡</button>
         <button class="btn" onclick="navigator.clipboard.writeText('${p.uriString}')">📋</button>
         <button class="btn" onclick="pinOne('${p.id}')">📌</button>
         <button class="btn red" onclick="delOne('${p.id}')">✕</button>
@@ -351,6 +353,8 @@ async function importProxies() {
 }
 async function checkAll(onlyUnchecked) { await api(`/api/proxies/check-all?onlyUnchecked=${onlyUnchecked}`, { method:'POST' }); refreshSummary(); }
 async function checkOne(id) { await api(`/api/proxies/check-one?id=${encodeURIComponent(id)}`, { method:'POST' }); loadProxies(); }
+async function benchmarkOne(id) { await api(`/api/proxies/benchmark?id=${encodeURIComponent(id)}`, { method:'POST' }); loadProxies(); }
+async function benchmarkTop() { await api('/api/proxies/benchmark', { method:'POST' }); loadProxies(); }
 async function pinOne(id) { await api(`/api/proxies/pin?id=${encodeURIComponent(id)}`, { method:'POST' }); loadProxies(); }
 async function delOne(id) { await api(`/api/proxies?id=${encodeURIComponent(id)}`, { method:'DELETE' }); loadProxies(); refreshSummary(); }
 async function cleanDead() { await api('/api/proxies/clean-dead', { method:'POST' }); loadProxies(); refreshSummary(); }
