@@ -124,19 +124,35 @@
   <!-- TAB: FINDER -->
   <section id="tab-finder" class="hidden">
     <div class="toolbar">
-      <button class="btn green" onclick="runFinder(true)">🔍 Fetch Sources &amp; Auto-Check</button>
-      <button class="btn primary" onclick="runFinder(false)">Fetch Only</button>
+      <button class="btn green" onclick="runFinder(true)">🔍 Fetch All &amp; Auto-Check</button>
+      <button class="btn primary" onclick="runFinder(false)">Fetch All Only</button>
+      <button class="btn" onclick="resetDefaultSources()">↻ Restore Default Sources</button>
     </div>
-    <div class="card" style="margin-bottom:14px">
-      <div class="toolbar" style="margin-bottom:0">
-        <input id="srcName" placeholder="Source Name" style="width:180px"/>
-        <input id="srcUrl" placeholder="https://raw.githubusercontent.com/.../proxies.txt" style="flex:1"/>
-        <select id="srcProto">
-          <option value="Http">HTTP</option>
-          <option value="Socks5">SOCKS5</option>
-          <option value="Socks4">SOCKS4</option>
-        </select>
-        <button class="btn green" onclick="addSource()">+ Add Source</button>
+    <div class="grid2" style="margin-bottom:14px">
+      <div class="card">
+        <div style="font-size:12.5px;font-weight:600;margin-bottom:8px">Add Single Source</div>
+        <div class="toolbar" style="margin-bottom:0">
+          <input id="srcName" placeholder="Source Name" style="width:140px"/>
+          <input id="srcUrl" placeholder="https://.../proxies.txt" style="flex:1"/>
+          <select id="srcProto">
+            <option value="Http">HTTP</option>
+            <option value="Socks5">SOCKS5</option>
+            <option value="Socks4">SOCKS4</option>
+          </select>
+          <button class="btn green" onclick="addSource()">+ Add</button>
+        </div>
+      </div>
+      <div class="card">
+        <div style="font-size:12.5px;font-weight:600;margin-bottom:8px">Bulk Add Source URLs (one URL per line)</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <textarea id="bulkSrcBox" rows="2" placeholder="https://.../http.txt&#10;https://.../socks5.txt" style="flex:1"></textarea>
+          <select id="bulkSrcProto">
+            <option value="Http">Auto / HTTP</option>
+            <option value="Socks5">SOCKS5</option>
+            <option value="Socks4">SOCKS4</option>
+          </select>
+          <button class="btn green" onclick="bulkAddSources()">+ Import URLs</button>
+        </div>
       </div>
     </div>
     <table>
@@ -223,17 +239,22 @@
 
   <!-- TAB: SETTINGS -->
   <section id="tab-settings" class="hidden">
-    <div class="card" style="max-width:640px">
-      <h3 style="margin-top:0">Checker &amp; Pool Settings</h3>
+    <div class="card" style="max-width:720px">
+      <h3 style="margin-top:0">Checker, Pool &amp; Router Settings</h3>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px">
         <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Test URL</div><input id="sTestUrl" style="width:100%"/></div>
-        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Concurrency</div><input id="sConc" type="number" style="width:100%"/></div>
-        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Timeout (ms)</div><input id="sTimeout" type="number" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Check Concurrency</div><input id="sConc" type="number" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Check Timeout (ms)</div><input id="sTimeout" type="number" style="width:100%"/></div>
         <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Auto-Find Interval (min, 0=off)</div><input id="sAutoFind" type="number" style="width:100%"/></div>
         <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Health Check Interval (min)</div><input id="sHealth" type="number" style="width:100%"/></div>
         <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Quarantine After Fails</div><input id="sQuarantine" type="number" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Router Max Retries</div><input id="sRetries" type="number" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Sticky Session TTL (sec)</div><input id="sSticky" type="number" style="width:100%"/></div>
       </div>
-      <button class="btn primary" onclick="saveSettings()">Save Settings</button>
+      <div style="margin-bottom:14px;font-size:13px">
+        <label><input type="checkbox" id="sAllowLan"/> Allow LAN Connections to Router / Web UI (takes effect on restart)</label>
+      </div>
+      <button class="btn primary" onclick="saveSettings()">Save All Settings</button>
     </div>
   </section>
 </main>
@@ -334,11 +355,22 @@ async function loadSources() {
     <tr><td><b>${s.name}</b></td><td><span class="pill proto">${s.defaultProtocol}</span></td>
     <td><code>${s.url}</code></td><td>${s.lastFoundCount}</td><td>${s.enabled ? '✅' : '❌'}</td>
     <td>
-      <button class="btn" onclick="toggleSource(${idx})">⏯</button>
-      <button class="btn red" onclick="delSource(${idx})">✕</button>
+      <button class="btn" onclick="fetchOneSource(${idx})" title="Fetch Now">🔍</button>
+      <button class="btn" onclick="toggleSource(${idx})" title="Enable/Disable">⏯</button>
+      <button class="btn red" onclick="delSource(${idx})" title="Delete">✕</button>
     </td></tr>
   `).join('');
 }
+async function bulkAddSources() {
+  const urls = document.getElementById('bulkSrcBox').value;
+  const protocol = document.getElementById('bulkSrcProto').value;
+  if (!urls.trim()) return;
+  await api('/api/sources/bulk', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ urls, protocol }) });
+  document.getElementById('bulkSrcBox').value = '';
+  loadSources();
+}
+async function fetchOneSource(idx) { await api('/api/sources/fetch-one?index=' + idx, { method:'POST' }); loadSources(); loadProxies(); refreshSummary(); }
+async function resetDefaultSources() { await api('/api/sources/reset-defaults', { method:'POST' }); loadSources(); }
 async function addSource() {
   const name = document.getElementById('srcName').value.trim() || 'Custom';
   const url = document.getElementById('srcUrl').value.trim();
@@ -352,6 +384,7 @@ async function toggleSource(idx) { await api('/api/sources/toggle?index=' + idx,
 async function delSource(idx) { await api('/api/sources/' + idx, { method:'DELETE' }); loadSources(); }
 async function loadSettings() {
   const s = await api('/api/summary');
+  const r = await api('/api/router');
   if (!s || !s.settings) return;
   document.getElementById('sTestUrl').value = s.settings.testUrl || '';
   document.getElementById('sConc').value = s.settings.checkConcurrency;
@@ -359,6 +392,11 @@ async function loadSettings() {
   document.getElementById('sAutoFind').value = s.settings.autoFindIntervalMinutes;
   document.getElementById('sHealth').value = s.settings.healthCheckIntervalMinutes;
   document.getElementById('sQuarantine').value = s.settings.quarantineAfterFails;
+  if (r && r.config) {
+    document.getElementById('sRetries').value = r.config.maxRetries;
+    document.getElementById('sSticky').value = r.config.stickySeconds;
+    document.getElementById('sAllowLan').checked = !!r.config.allowLan;
+  }
 }
 async function saveSettings() {
   await api('/api/settings', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
@@ -367,7 +405,10 @@ async function saveSettings() {
     checkTimeoutMs: +document.getElementById('sTimeout').value,
     autoFindIntervalMinutes: +document.getElementById('sAutoFind').value,
     healthCheckIntervalMinutes: +document.getElementById('sHealth').value,
-    quarantineAfterFails: +document.getElementById('sQuarantine').value
+    quarantineAfterFails: +document.getElementById('sQuarantine').value,
+    maxRetries: +document.getElementById('sRetries').value,
+    stickySeconds: +document.getElementById('sSticky').value,
+    allowLan: document.getElementById('sAllowLan').checked
   }) });
   refreshSummary();
 }

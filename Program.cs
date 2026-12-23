@@ -101,6 +101,52 @@ public static class Program
             await RunTuiAsync(httpPort, socksPort, webPort, allowLan);
         }, httpPortOpt, socksPortOpt, webPortOpt, lanOpt);
 
+        // 6. sources command (CLI source management)
+        var sourcesCmd = new Command("sources", "List, add, or remove proxy finder sources");
+        var srcList = new Command("list", "List all configured proxy sources");
+        srcList.SetHandler(() =>
+        {
+            var pool = new ProxyPool();
+            var tbl = new Table().Border(TableBorder.Rounded);
+            tbl.AddColumn("#"); tbl.AddColumn("Name"); tbl.AddColumn("Proto"); tbl.AddColumn("Enabled"); tbl.AddColumn("URL");
+            for (int i = 0; i < pool.Sources.Count; i++)
+            {
+                var s = pool.Sources[i];
+                tbl.AddRow(i.ToString(), s.Name, s.DefaultProtocol.ToString(), s.Enabled ? "[green]Yes[/]" : "[red]No[/]", s.Url);
+            }
+            AnsiConsole.Write(tbl);
+        });
+        var srcNameOpt = new Option<string>("--name", () => "Custom", "Source name");
+        var srcUrlOpt = new Option<string>("--url", "Source URL") { IsRequired = true };
+        var srcProtoOpt = new Option<ProxyProtocol>("--proto", () => ProxyProtocol.Http, "Default protocol");
+        var srcAdd = new Command("add", "Add a new proxy source URL") { srcNameOpt, srcUrlOpt, srcProtoOpt };
+        srcAdd.SetHandler((name, url, proto) =>
+        {
+            var pool = new ProxyPool();
+            pool.Sources.Add(new ProxySourceConfig { Name = name, Url = url, DefaultProtocol = proto, Enabled = true });
+            pool.Save();
+            AnsiConsole.MarkupLine($"[green]Added source '{name}' ({proto}). Total: {pool.Sources.Count}[/]");
+        }, srcNameOpt, srcUrlOpt, srcProtoOpt);
+
+        var srcIdxArg = new Argument<int>("index", "Source index from `sources list`");
+        var srcRm = new Command("remove", "Remove a proxy source by index") { srcIdxArg };
+        srcRm.SetHandler((idx) =>
+        {
+            var pool = new ProxyPool();
+            if (idx >= 0 && idx < pool.Sources.Count)
+            {
+                var removed = pool.Sources[idx].Name;
+                pool.Sources.RemoveAt(idx);
+                pool.Save();
+                AnsiConsole.MarkupLine($"[yellow]Removed source '{removed}'.[/]");
+            }
+            else AnsiConsole.MarkupLine("[red]Invalid index.[/]");
+        }, srcIdxArg);
+
+        sourcesCmd.AddCommand(srcList);
+        sourcesCmd.AddCommand(srcAdd);
+        sourcesCmd.AddCommand(srcRm);
+
         // Backward compatibility: allow `checkproxy 1.2.3.4:8080` directly on root
         root.AddArgument(proxyArg);
         root.AddOption(fileOpt);
@@ -120,6 +166,7 @@ public static class Program
         root.AddCommand(poolCmd);
         root.AddCommand(serveCmd);
         root.AddCommand(tuiCmd);
+        root.AddCommand(sourcesCmd);
 
         return await root.InvokeAsync(args);
     }

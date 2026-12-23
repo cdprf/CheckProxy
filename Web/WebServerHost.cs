@@ -68,17 +68,22 @@ public class WebServerHost
 
         _app.MapPost("/api/settings", async (HttpRequest req) =>
         {
-            var updated = await JsonSerializer.DeserializeAsync<PoolSettings>(req.Body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            if (updated == null) return Results.BadRequest();
-            _pool.Settings.CheckConcurrency = Math.Clamp(updated.CheckConcurrency, 5, 300);
-            _pool.Settings.CheckTimeoutMs = Math.Clamp(updated.CheckTimeoutMs, 1000, 30000);
-            _pool.Settings.AutoFindIntervalMinutes = Math.Clamp(updated.AutoFindIntervalMinutes, 0, 1440);
-            _pool.Settings.HealthCheckIntervalMinutes = Math.Clamp(updated.HealthCheckIntervalMinutes, 1, 1440);
-            _pool.Settings.QuarantineAfterFails = Math.Clamp(updated.QuarantineAfterFails, 1, 20);
-            if (!string.IsNullOrWhiteSpace(updated.TestUrl))
-                _pool.Settings.TestUrl = updated.TestUrl.Trim();
+            using var doc = await JsonDocument.ParseAsync(req.Body);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("checkConcurrency", out var p1)) _pool.Settings.CheckConcurrency = Math.Clamp(p1.GetInt32(), 5, 300);
+            if (root.TryGetProperty("checkTimeoutMs", out var p2)) _pool.Settings.CheckTimeoutMs = Math.Clamp(p2.GetInt32(), 1000, 30000);
+            if (root.TryGetProperty("autoFindIntervalMinutes", out var p3)) _pool.Settings.AutoFindIntervalMinutes = Math.Clamp(p3.GetInt32(), 0, 1440);
+            if (root.TryGetProperty("healthCheckIntervalMinutes", out var p4)) _pool.Settings.HealthCheckIntervalMinutes = Math.Clamp(p4.GetInt32(), 1, 1440);
+            if (root.TryGetProperty("quarantineAfterFails", out var p5)) _pool.Settings.QuarantineAfterFails = Math.Clamp(p5.GetInt32(), 1, 20);
+            if (root.TryGetProperty("testUrl", out var p6) && !string.IsNullOrWhiteSpace(p6.GetString()))
+                _pool.Settings.TestUrl = p6.GetString()!.Trim();
+
+            if (root.TryGetProperty("maxRetries", out var p7)) _pool.Router.MaxRetries = Math.Clamp(p7.GetInt32(), 1, 10);
+            if (root.TryGetProperty("stickySeconds", out var p8)) _pool.Router.StickySeconds = Math.Clamp(p8.GetInt32(), 10, 3600);
+            if (root.TryGetProperty("allowLan", out var p9)) _pool.Router.AllowLan = p9.GetBoolean();
+
             _pool.Save();
-            return Results.Ok(_pool.Settings);
+            return Results.Ok(new { Settings = _pool.Settings, Router = _pool.Router });
         });
 
         // Proxies CRUD & operations
@@ -211,6 +216,63 @@ public class WebServerHost
             _pool.Sources[index].Enabled = !_pool.Sources[index].Enabled;
             _pool.Save();
             return Results.Ok(_pool.Sources);
+        });
+
+        _app.MapPost("/api/sources/bulk", async (HttpRequest req) =>
+        {
+            using var doc = await JsonDocument.ParseAsync(req.Body);
+            var urlsText = doc.RootElement.TryGetProperty("urls", out var u) ? (u.GetString() ?? "") : "";
+            var protoStr = doc.RootElement.TryGetProperty("protocol", out var p) ? (p.GetString() ?? "Http") : "Http";
+            Enum.TryParse<ProxyProtocol>(protoStr, true, out var proto);
+
+            int added = 0;
+            foreach (var raw in urlsText.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var line = raw.Trim();
+                if (!Uri.TryCreate(line, UriKind.Absolute, out var uri) ||
+                    (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+                    continue;
+                if (_pool.Sources.Any(s => s.Url.Equals(line, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                var guessProto = line.Contains("socks5", StringComparison.OrdinalIgnoreCase) ? ProxyProtocol.Socks5
+                    : (line.Contains("socks4", StringComparison.OrdinalIgnoreCase) ? ProxyProtocol.Socks4 : proto);
+
+                _pool.Sources.Add(new ProxySourceConfig
+                {
+                    Name = uri.Host + (uri.Segments.Length > 1 ? "/" + uri.Segments[^1].Trim('/') : ""),
+                    Url = line,
+                    DefaultProtocol = guessProto,
+                    Enabled = true
+                });
+                added++;
+            }
+            _pool.Save();
+            return Results.Ok(new { Added = added, TotalSources = _pool.Sources.Count });
+        });
+
+        _app.MapPost("/api/sources/fetch-one", async (int index) =>
+        {
+            if (index < 0 || index >= _pool.Sources.Count) return Results.NotFound();
+            var found = await ProxyFinder.FetchFromSourcesAsync(new[] { _pool.Sources[index] });
+            int added = _pool.UpsertRange(found);
+            _pool.Save();
+            return Results.Ok(new { Found = found.Count, Added = added });
+        });
+
+        _app.MapPost("/api/sources/reset-defaults", () =>
+        {
+            int added = 0;
+            foreach (var def in ProxyFinder.GetDefaultSources())
+            {
+                if (!_pool.Sources.Any(s => s.Url.Equals(def.Url, StringComparison.OrdinalIgnoreCase)))
+                {
+                    _pool.Sources.Add(def);
+                    added++;
+                }
+            }
+            _pool.Save();
+            return Results.Ok(new { Added = added, TotalSources = _pool.Sources.Count });
         });
 
         _app.MapDelete("/api/sources/{index:int}", (int index) =>

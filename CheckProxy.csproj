@@ -9,7 +9,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>CheckProxy</AssemblyName>
     <RootNamespace>CheckProxy</RootNamespace>
-    <Version>2.5.0</Version>
+    <Version>2.6.0</Version>
     <Description>Advanced Proxy Finder, Pool, Checker, and HTTP/SOCKS5 Router with Console TUI and Embedded Web UI.</Description>
   </PropertyGroup>
 
