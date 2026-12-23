@@ -181,14 +181,16 @@ public class ProxyPool
     public (bool UseDirect, ProxyEntry? Selected) SelectProxyForTarget(
         string targetHost,
         HashSet<string>? excludeIds = null,
-        ProxyProtocol? requiredProtocol = null)
+        ProxyProtocol? requiredProtocol = null,
+        string? requiredCountryCode = null,
+        string? sessionKey = null)
     {
         // 1. Evaluate routing rules
         var matchedRule = Router.Rules
             .Where(r => r.Enabled)
             .FirstOrDefault(r => WildcardMatch(targetHost, r.DomainPattern));
 
-        if (matchedRule != null && matchedRule.Direct)
+        if (matchedRule != null && matchedRule.Direct && string.IsNullOrEmpty(requiredCountryCode))
             return (true, null);
 
         var candidates = _proxies.Values
@@ -199,11 +201,14 @@ public class ProxyPool
         if (requiredProtocol.HasValue)
             candidates = candidates.Where(p => p.Protocol == requiredProtocol.Value);
 
+        if (!string.IsNullOrWhiteSpace(requiredCountryCode))
+            candidates = candidates.Where(p => p.CountryCode.Equals(requiredCountryCode, StringComparison.OrdinalIgnoreCase));
+
         if (matchedRule != null)
         {
-            if (!string.IsNullOrWhiteSpace(matchedRule.CountryCode))
+            if (string.IsNullOrWhiteSpace(requiredCountryCode) && !string.IsNullOrWhiteSpace(matchedRule.CountryCode))
                 candidates = candidates.Where(p => p.CountryCode.Equals(matchedRule.CountryCode, StringComparison.OrdinalIgnoreCase));
-            if (matchedRule.Protocol.HasValue)
+            if (!requiredProtocol.HasValue && matchedRule.Protocol.HasValue)
                 candidates = candidates.Where(p => p.Protocol == matchedRule.Protocol.Value);
             if (matchedRule.MinAnonymity != AnonymityLevel.Unknown)
                 candidates = candidates.Where(p => p.Anonymity >= matchedRule.MinAnonymity);
@@ -213,10 +218,14 @@ public class ProxyPool
         if (list.Count == 0)
             return (false, null);
 
-        // 2. Sticky session check
-        if (Router.Strategy == RotationStrategy.StickyDomain && !string.IsNullOrWhiteSpace(targetHost))
+        // 2. Sticky session check (explicit session-id from commercial auth syntax or StickyDomain strategy)
+        string? effectiveStickyKey = !string.IsNullOrWhiteSpace(sessionKey)
+            ? $"sess:{sessionKey}"
+            : (Router.Strategy == RotationStrategy.StickyDomain && !string.IsNullOrWhiteSpace(targetHost) ? targetHost : null);
+
+        if (!string.IsNullOrEmpty(effectiveStickyKey))
         {
-            if (_stickyMap.TryGetValue(targetHost, out var sticky) && sticky.ExpiresUtc > DateTime.UtcNow)
+            if (_stickyMap.TryGetValue(effectiveStickyKey, out var sticky) && sticky.ExpiresUtc > DateTime.UtcNow)
             {
                 var found = list.FirstOrDefault(p => p.Id.Equals(sticky.ProxyId, StringComparison.OrdinalIgnoreCase));
                 if (found != null)
@@ -232,9 +241,9 @@ public class ProxyPool
             _ => list.OrderByDescending(p => p.Pinned).ThenByDescending(p => p.Score).ThenBy(p => p.LatencyMs).First()
         };
 
-        if (Router.Strategy == RotationStrategy.StickyDomain && !string.IsNullOrWhiteSpace(targetHost))
+        if (!string.IsNullOrEmpty(effectiveStickyKey))
         {
-            _stickyMap[targetHost] = (chosen.Id, DateTime.UtcNow.AddSeconds(Math.Max(10, Router.StickySeconds)));
+            _stickyMap[effectiveStickyKey] = (chosen.Id, DateTime.UtcNow.AddSeconds(Math.Max(10, Router.StickySeconds)));
         }
 
         return (false, chosen);

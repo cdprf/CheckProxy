@@ -139,13 +139,14 @@ public class ProxyRouter
                 }
 
                 targetDisplay = $"{targetHost}:{targetPort}";
+                var reqHeaders = ParseHeadersDict(lines);
+                var (reqCountry, reqSession, reqProto) = ParseCommercialAuthUser(ExtractProxyAuthUsername(reqHeaders));
 
                 // Check Router-level Service Emulation for plain HTTP requests
                 if (!isConnect && _pool.Emulation.InterceptInRouter)
                 {
-                    var reqHeaders = ParseHeadersDict(lines);
                     var clientIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "127.0.0.1";
-                    var emulated = ServiceEmulator.TryMatch(_pool.Emulation, targetHost, pathAndQuery, clientIp, reqHeaders);
+                    var emulated = ServiceEmulator.TryMatch(_pool.Emulation, targetHost, pathAndQuery, clientIp, reqHeaders, _pool, GetStats());
                     if (emulated != null)
                     {
                         var rawResp = ServiceEmulator.BuildRawHttpResponse(emulated);
@@ -161,7 +162,7 @@ public class ProxyRouter
 
                 for (int attempt = 0; attempt < maxAttempts; attempt++)
                 {
-                    var (useDirect, selected) = _pool.SelectProxyForTarget(targetHost, tried);
+                    var (useDirect, selected) = _pool.SelectProxyForTarget(targetHost, tried, reqProto, reqCountry, reqSession);
                     if (!useDirect && selected == null)
                         break;
 
@@ -543,6 +544,45 @@ public class ProxyRouter
                 return l[5..].Trim();
         }
         return "";
+    }
+
+    private static string? ExtractProxyAuthUsername(Dictionary<string, string> headers)
+    {
+        if (!headers.TryGetValue("Proxy-Authorization", out var auth)) return null;
+        var parts = auth.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 2 && parts[0].Equals("Basic", StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                var decoded = Encoding.UTF8.GetString(Convert.FromBase64String(parts[1]));
+                var colon = decoded.IndexOf(':');
+                return colon >= 0 ? decoded[..colon] : decoded;
+            }
+            catch { }
+        }
+        return null;
+    }
+
+    private static (string? CountryCode, string? SessionId, ProxyProtocol? Protocol) ParseCommercialAuthUser(string? username)
+    {
+        if (string.IsNullOrWhiteSpace(username))
+            return (null, null, null);
+
+        string? country = null;
+        string? session = null;
+        ProxyProtocol? proto = null;
+
+        var mCountry = System.Text.RegularExpressions.Regex.Match(username, @"(?:^|[-_])country-([a-zA-Z]{2})(?:$|[-_])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (mCountry.Success) country = mCountry.Groups[1].Value.ToUpperInvariant();
+
+        var mSess = System.Text.RegularExpressions.Regex.Match(username, @"(?:^|[-_])session-([a-zA-Z0-9]+)(?:$|[-_])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (mSess.Success) session = mSess.Groups[1].Value;
+
+        var mProto = System.Text.RegularExpressions.Regex.Match(username, @"(?:^|[-_])proto-(http|https|socks4|socks5)(?:$|[-_])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (mProto.Success && Enum.TryParse<ProxyProtocol>(mProto.Groups[1].Value, true, out var pr))
+            proto = pr;
+
+        return (country, session, proto);
     }
 
     private static Dictionary<string, string> ParseHeadersDict(string[] lines)

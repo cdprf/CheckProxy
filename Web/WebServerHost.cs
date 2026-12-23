@@ -341,6 +341,7 @@ public class WebServerHost
             _pool.Emulation.EmulateIpify = cfg.EmulateIpify;
             _pool.Emulation.EmulateIpApi = cfg.EmulateIpApi;
             _pool.Emulation.EmulateOpenAi = cfg.EmulateOpenAi;
+            _pool.Emulation.EmulateProxyProviders = cfg.EmulateProxyProviders;
             _pool.Save();
             return Results.Ok(_pool.Emulation);
         });
@@ -366,7 +367,7 @@ public class WebServerHost
             var headers = ctx.Request.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase);
             var clientIp = ctx.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
             var pathQ = ctx.Request.Path + ctx.Request.QueryString;
-            var res = ServiceEmulator.TryMatch(_pool.Emulation, ctx.Request.Host.Host, pathQ, clientIp, headers);
+            var res = ServiceEmulator.TryMatch(_pool.Emulation, ctx.Request.Host.Host, pathQ, clientIp, headers, _pool, _router.GetStats());
             if (res == null) return Results.NotFound(new { Error = "No matching emulation profile" });
             return Results.Content(res.Body, res.ContentType, Encoding.UTF8, res.StatusCode);
         });

@@ -194,6 +194,10 @@
           <label><input type="checkbox" id="emIpify"/> Emulate <code>api.ipify.org</code> (<a href="/emulate/ipify?format=json" target="_blank" style="color:var(--cyan)">/emulate/ipify</a>)</label>
           <label><input type="checkbox" id="emIpApi"/> Emulate <code>ip-api.com</code> (<a href="/emulate/ip-api/8.8.8.8" target="_blank" style="color:var(--cyan)">/emulate/ip-api/8.8.8.8</a>)</label>
           <label><input type="checkbox" id="emOpenAi"/> Emulate <code>api.openai.com/v1/models</code> (<a href="/emulate/openai/v1/models" target="_blank" style="color:var(--cyan)">/emulate/openai/v1/models</a>)</label>
+          <label><input type="checkbox" id="emProviders"/> Emulate Proxy Rental APIs: <a href="/emulate/webshare/api/v2/proxy/list/" target="_blank" style="color:var(--cyan)">Webshare</a> • <a href="/emulate/proxy6/api/getproxy" target="_blank" style="color:var(--cyan)">Proxy6</a> • <a href="/emulate/smartproxy/v1/endpoints" target="_blank" style="color:var(--cyan)">Smartproxy/Gateway</a></label>
+          <div style="font-size:11.5px;color:var(--muted);background:#0f172a;padding:8px;border-radius:6px;border:1px solid var(--border)">
+            Gateway Auth Syntax (on HTTP :8888): <code>curl -x http://user-country-us-session-s1:pass@127.0.0.1:8888 http://httpbin.org/ip</code>
+          </div>
         </div>
         <button class="btn primary" onclick="saveEmulation()">Save Emulation Profiles</button>
       </div>
@@ -375,6 +379,7 @@ async function loadEmulation() {
   document.getElementById('emIpify').checked = e.emulateIpify;
   document.getElementById('emIpApi').checked = e.emulateIpApi;
   document.getElementById('emOpenAi').checked = e.emulateOpenAi;
+  document.getElementById('emProviders').checked = e.emulateProxyProviders;
   document.getElementById('mockRows').innerHTML = (e.customMocks || []).map(m => `
     <tr><td><b>${m.name}</b></td><td><code>${m.hostPattern}</code></td><td><code>${m.pathPattern}</code></td>
     <td>${m.statusCode}</td><td><code>${(m.body || '').slice(0,60)}</code></td>
@@ -387,7 +392,8 @@ async function saveEmulation() {
     emulateHttpBin: document.getElementById('emHttpbin').checked,
     emulateIpify: document.getElementById('emIpify').checked,
     emulateIpApi: document.getElementById('emIpApi').checked,
-    emulateOpenAi: document.getElementById('emOpenAi').checked
+    emulateOpenAi: document.getElementById('emOpenAi').checked,
+    emulateProxyProviders: document.getElementById('emProviders').checked
   }) });
   loadEmulation();
 }

@@ -24,6 +24,7 @@ public class EmulationConfig
     public bool EmulateIpify { get; set; } = true;
     public bool EmulateIpApi { get; set; } = true;
     public bool EmulateOpenAi { get; set; } = false;
+    public bool EmulateProxyProviders { get; set; } = true;
     public List<MockEndpointRule> CustomMocks { get; set; } = new();
 }
 
@@ -36,9 +37,100 @@ public static class ServiceEmulator
         string host,
         string pathAndQuery,
         string clientIp,
-        Dictionary<string, string> requestHeaders)
+        Dictionary<string, string> requestHeaders,
+        ProxyPool? pool = null,
+        object? routerStats = null)
     {
         var path = pathAndQuery.Split('?')[0];
+
+        // 0. Commercial Proxy Rental Provider API Emulation (Webshare, Proxy6, Smartproxy/Oxylabs, Usage)
+        if (cfg.EmulateProxyProviders && pool != null)
+        {
+            // Webshare API v2: /emulate/webshare/api/v2/proxy/list/ or proxy.webshare.io
+            if (host.Contains("webshare.io", StringComparison.OrdinalIgnoreCase) ||
+                path.StartsWith("/emulate/webshare", StringComparison.OrdinalIgnoreCase))
+            {
+                var alive = pool.GetAlive().Take(100).ToList();
+                var results = alive.Select((p, i) => new
+                {
+                    id = p.Id,
+                    username = p.Username ?? $"user-country-{(string.IsNullOrEmpty(p.CountryCode) ? "us" : p.CountryCode.ToLowerInvariant())}",
+                    password = p.Password ?? "checkproxy",
+                    proxy_address = p.Host,
+                    port = p.Port,
+                    valid = p.IsAlive,
+                    last_verification = (p.LastCheckedUtc ?? DateTime.UtcNow).ToString("O"),
+                    country_code = p.CountryCode,
+                    city_name = p.Country,
+                    created_at = p.AddedUtc.ToString("O")
+                }).ToList();
+
+                return new EmulatedHttpResponse(200, "application/json",
+                    JsonSerializer.Serialize(new { count = results.Count, next = (string?)null, previous = (string?)null, results },
+                        new JsonSerializerOptions { WriteIndented = true }));
+            }
+
+            // Proxy6.net API: /emulate/proxy6/api/getproxy or proxy6.net
+            if (host.Contains("proxy6.net", StringComparison.OrdinalIgnoreCase) ||
+                path.StartsWith("/emulate/proxy6", StringComparison.OrdinalIgnoreCase))
+            {
+                var alive = pool.GetAlive().Take(100).ToList();
+                var dict = new Dictionary<string, object>();
+                for (int i = 0; i < alive.Count; i++)
+                {
+                    var p = alive[i];
+                    dict[(i + 1).ToString()] = new
+                    {
+                        id = (i + 1).ToString(),
+                        ip = p.Host,
+                        host = p.Host,
+                        port = p.Port.ToString(),
+                        user = p.Username ?? "checkproxy",
+                        pass = p.Password ?? "checkproxy",
+                        type = p.Protocol == ProxyProtocol.Socks5 ? "socks" : "http",
+                        country = p.CountryCode,
+                        date = p.AddedUtc.ToString("yyyy-MM-dd HH:mm:ss"),
+                        active = p.IsAlive ? "1" : "0"
+                    };
+                }
+
+                return new EmulatedHttpResponse(200, "application/json",
+                    JsonSerializer.Serialize(new { status = "yes", user_id = "1001", balance = "99.90", currency = "USD", list_count = alive.Count, list = dict },
+                        new JsonSerializerOptions { WriteIndented = true }));
+            }
+
+            // Smartproxy / Oxylabs / BrightData Gateway & Endpoints API
+            if (host.Contains("smartproxy.com", StringComparison.OrdinalIgnoreCase) ||
+                host.Contains("oxylabs.io", StringComparison.OrdinalIgnoreCase) ||
+                path.StartsWith("/emulate/smartproxy", StringComparison.OrdinalIgnoreCase) ||
+                path.StartsWith("/emulate/provider", StringComparison.OrdinalIgnoreCase))
+            {
+                var alive = pool.GetAlive();
+                var countries = alive.Where(p => !string.IsNullOrWhiteSpace(p.CountryCode))
+                    .GroupBy(p => p.CountryCode.ToUpperInvariant())
+                    .ToDictionary(g => g.Key, g => g.Count());
+
+                return new EmulatedHttpResponse(200, "application/json",
+                    JsonSerializer.Serialize(new
+                    {
+                        provider = "CheckProxy Commercial Gateway Emulator",
+                        gateways = new
+                        {
+                            http = $"127.0.0.1:{pool.Router.HttpPort}",
+                            socks5 = $"127.0.0.1:{pool.Router.SocksPort}"
+                        },
+                        auth_syntax = new[]
+                        {
+                            "user-country-us",
+                            "user-country-de-session-myid123",
+                            "user-country-us-proto-socks5-session-s1"
+                        },
+                        pool_alive = alive.Count,
+                        countries,
+                        router_stats = routerStats
+                    }, new JsonSerializerOptions { WriteIndented = true }));
+            }
+        }
 
         // 1. Custom Mock Rules first
         foreach (var mock in cfg.CustomMocks.Where(m => m.Enabled))
