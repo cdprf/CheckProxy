@@ -168,5 +168,6 @@ public class PoolSettings
     public int QuarantineRecoverMinutes { get; set; } = 30;
     public int DeadRetentionHours { get; set; } = 24;
     public string WebApiKey { get; set; } = string.Empty;
+    public string WebhookUrl { get; set; } = string.Empty;
     public string TestUrl { get; set; } = "http://httpbin.org/headers";
 }

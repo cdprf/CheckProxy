@@ -198,6 +198,108 @@ public static class Program
         root.AddCommand(sourcesCmd);
         root.AddCommand(scanCmd);
 
+        // 8. status command (Item 21)
+        var statusCmd = new Command("status", "Show quick pool and configuration summary");
+        statusCmd.SetHandler(() =>
+        {
+            var pool = new ProxyPool();
+            var all = pool.GetAll();
+            var alive = pool.GetAlive();
+            AnsiConsole.MarkupLine($"[bold cyan]CheckProxy Pool Status[/]");
+            AnsiConsole.MarkupLine($"Total: [white]{all.Count}[/] | Alive: [green]{alive.Count}[/] | Quarantined: [yellow]{all.Count(p => p.IsQuarantined)}[/] | Sources: [cyan]{pool.Sources.Count}[/]");
+            AnsiConsole.MarkupLine($"Router Ports: HTTP [white]{pool.Router.HttpPort}[/], SOCKS5 [white]{pool.Router.SocksPort}[/] | Startup: {(StartupManager.IsEnabled() ? "[green]Enabled[/]" : "[grey]Disabled[/]")}");
+        });
+        root.AddCommand(statusCmd);
+
+        // 9. export command (Item 21)
+        var expFmtOpt = new Option<string>("--format", () => "txt", "Output format: txt or json");
+        var expCountryOpt = new Option<string?>("--country", "Filter by 2-letter country code");
+        var expTagOpt = new Option<string?>("--tag", "Filter by tag (e.g. cf_ok)");
+        var expOutOpt = new Option<FileInfo?>("--out", "Output file path (prints to stdout if omitted)");
+        var exportCmd = new Command("export", "Export alive proxies from the pool") { expFmtOpt, expCountryOpt, expTagOpt, expOutOpt };
+        exportCmd.SetHandler((fmt, country, tag, outFile) =>
+        {
+            var pool = new ProxyPool();
+            var seq = pool.GetAlive().AsEnumerable();
+            if (!string.IsNullOrWhiteSpace(country))
+                seq = seq.Where(p => p.CountryCode.Equals(country, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(tag))
+                seq = seq.Where(p => p.Tags.Any(t => t.Equals(tag, StringComparison.OrdinalIgnoreCase)));
+            var list = seq.ToList();
+            var content = string.Equals(fmt, "json", StringComparison.OrdinalIgnoreCase)
+                ? System.Text.Json.JsonSerializer.Serialize(list, new System.Text.Json.JsonSerializerOptions { WriteIndented = true })
+                : string.Join(Environment.NewLine, list.Select(p => p.UriString));
+            if (outFile != null)
+            {
+                File.WriteAllText(outFile.FullName, content);
+                AnsiConsole.MarkupLine($"[green]Exported {list.Count} proxies to {outFile.FullName}[/]");
+            }
+            else Console.WriteLine(content);
+        }, expFmtOpt, expCountryOpt, expTagOpt, expOutOpt);
+        root.AddCommand(exportCmd);
+
+        // 10. benchmark command (Item 21)
+        var benchTopOpt = new Option<int>("--top", () => 15, "Number of top alive proxies to benchmark");
+        var benchmarkCmd = new Command("benchmark", "Run speedtest, WAF (Cloudflare/Google) & TLS MITM benchmark on top proxies") { benchTopOpt };
+        benchmarkCmd.SetHandler(async (top) =>
+        {
+            var pool = new ProxyPool();
+            var checker = new ProxyCheckerService();
+            var targets = pool.GetAlive().Take(Math.Clamp(top, 1, 100)).ToList();
+            if (targets.Count == 0) { AnsiConsole.MarkupLine("[yellow]No alive proxies in pool.[/]"); return; }
+            await AnsiConsole.Status().StartAsync($"Benchmarking top {targets.Count} proxies...", async _ =>
+            {
+                foreach (var p in targets)
+                {
+                    await checker.RunQualityBenchmarkAsync(p, Math.Max(pool.Settings.CheckTimeoutMs, 7000));
+                    pool.UpsertRange(new[] { p }, preserveStats: false);
+                }
+            });
+            PrintProxyTable(targets);
+        }, benchTopOpt);
+        root.AddCommand(benchmarkCmd);
+
+        // 11. startup command (Item 23)
+        var stEnableOpt = new Option<bool?>("--enable", "Enable (true) or disable (false) Windows startup");
+        var startupCmd = new Command("startup", "Check or toggle Windows startup registration") { stEnableOpt };
+        startupCmd.SetHandler((enable) =>
+        {
+            if (enable.HasValue)
+            {
+                bool ok = StartupManager.SetEnabled(enable.Value);
+                AnsiConsole.MarkupLine(ok
+                    ? $"[green]Windows Startup is now {(StartupManager.IsEnabled() ? "ENABLED" : "DISABLED")}.[/]"
+                    : "[red]Failed to update Windows startup registry.[/]");
+            }
+            else
+            {
+                AnsiConsole.MarkupLine($"Windows Startup: {(StartupManager.IsEnabled() ? "[green]ENABLED[/]" : "[yellow]DISABLED[/]")}");
+            }
+        }, stEnableOpt);
+        root.AddCommand(startupCmd);
+
+        // 12. test-route command (Item 24)
+        var trUrlArg = new Argument<string>("url", () => "http://httpbin.org/ip", "Target URL to request through local CheckProxy HTTP router");
+        var trPortOpt = new Option<int>("--port", () => 8888, "Local HTTP router port");
+        var testRouteCmd = new Command("test-route", "Send a test HTTP request through the local running CheckProxy router") { trUrlArg, trPortOpt };
+        testRouteCmd.SetHandler(async (url, port) =>
+        {
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                var handler = new HttpClientHandler { Proxy = new System.Net.WebProxy($"http://127.0.0.1:{port}"), UseProxy = true };
+                using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+                var resp = await http.GetAsync(url);
+                var body = await resp.Content.ReadAsStringAsync();
+                AnsiConsole.MarkupLine($"[green]HTTP {(int)resp.StatusCode}[/] in [cyan]{sw.ElapsedMilliseconds} ms[/]:\n{Markup.Escape(body.Length > 400 ? body[..400] : body)}");
+            }
+            catch (Exception ex)
+            {
+                AnsiConsole.MarkupLine($"[red]Route test failed ({sw.ElapsedMilliseconds} ms):[/] {Markup.Escape(ex.Message)}");
+            }
+        }, trUrlArg, trPortOpt);
+        root.AddCommand(testRouteCmd);
+
         return await root.InvokeAsync(args);
     }
 
@@ -511,7 +613,11 @@ public static class Program
                         null,
                         ct);
                     pool.UpsertRange(res, preserveStats: false);
+                    int newAlive = res.Count(p => p.IsAlive);
+                    if (newAlive > 0 && !string.IsNullOrWhiteSpace(pool.Settings.WebhookUrl))
+                        _ = WebhookNotifier.NotifyAsync(pool.Settings.WebhookUrl, "new_alive_proxies", new { count = newAlive, totalAlive = pool.GetAlive().Count });
                 }
+                WebhookNotifier.TryNotifyLowPool(pool);
             }
             catch (OperationCanceledException) { break; }
             catch { }

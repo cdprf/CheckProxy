@@ -211,6 +211,10 @@
       <span>Avg Latency: <b id="rAvgLat">0 ms</b></span>
       <span>Blocked: <b id="rBlocked" style="color:var(--amber)">0</b></span>
       <span>Top Domains: <span id="rTopDomains" style="color:var(--muted)">-</span></span>
+      <span style="margin-left:auto;display:flex;gap:6px;align-items:center">
+        <input id="testRouteUrl" value="http://httpbin.org/ip" style="width:190px"/>
+        <button class="btn" onclick="testRoute()">🧪 Test Route</button>
+      </span>
     </div>
 
     <table>
@@ -278,15 +282,18 @@
         <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Router Auth Password</div><input id="sAuthPass" type="password" placeholder="Optional" style="width:100%"/></div>
         <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Double-Hop Chain Proxy URI</div><input id="sChainUri" placeholder="socks5://127.0.0.1:9050" style="width:100%"/></div>
         <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Blocked Domains (comma sep)</div><input id="sBlocked" placeholder="*.doubleclick.net" style="width:100%"/></div>
+        <div style="grid-column:span 2"><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Webhook Notification URL (optional)</div><input id="sWebhook" placeholder="https://discord.com/api/webhooks/..." style="width:100%"/></div>
       </div>
       <div style="margin-bottom:14px;font-size:13px;display:flex;gap:16px;flex-wrap:wrap">
         <label><input type="checkbox" id="sAllowLan"/> Allow LAN</label>
         <label><input type="checkbox" id="sReqAuth"/> Require Router Auth</label>
         <label><input type="checkbox" id="sChainOn"/> Enable Double-Hop Chaining</label>
         <label><input type="checkbox" id="sDirectFb"/> Fallback to DIRECT if pool fails</label>
+        <label><input type="checkbox" id="sWinStartup" onchange="toggleWinStartup(this.checked)"/> Start on Windows Boot</label>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
         <button class="btn primary" onclick="saveSettings()">Save All Settings</button>
+        <button class="btn" onclick="testWebhook()">🔔 Test Webhook</button>
         <button class="btn" onclick="pruneExpired()">🧹 Prune Expired Dead</button>
         <button class="btn" onclick="window.open('/api/proxies/backup')">💾 Download Full Backup</button>
       </div>
@@ -462,6 +469,9 @@ async function loadSettings() {
   document.getElementById('sQRecover').value = s.settings.quarantineRecoverMinutes || 30;
   document.getElementById('sDeadRet').value = s.settings.deadRetentionHours ?? 24;
   document.getElementById('sApiKey').value = s.settings.webApiKey || '';
+  document.getElementById('sWebhook').value = s.settings.webhookUrl || '';
+  const st = await api('/api/system/startup');
+  if (st) document.getElementById('sWinStartup').checked = !!st.enabled;
   if (r && r.config) {
     document.getElementById('sRetries').value = r.config.maxRetries;
     document.getElementById('sSticky').value = r.config.stickySeconds;
@@ -487,6 +497,7 @@ async function saveSettings() {
     quarantineRecoverMinutes: +document.getElementById('sQRecover').value,
     deadRetentionHours: +document.getElementById('sDeadRet').value,
     webApiKey: document.getElementById('sApiKey').value,
+    webhookUrl: document.getElementById('sWebhook').value,
     maxRetries: +document.getElementById('sRetries').value,
     stickySeconds: +document.getElementById('sSticky').value,
     maxConcurrentConnections: +document.getElementById('sMaxConns').value,
@@ -566,6 +577,21 @@ async function addRule() {
   loadRouter();
 }
 async function delRule(id) { await api('/api/router/rules/' + id, { method:'DELETE' }); loadRouter(); }
+async function toggleWinStartup(enable) { await api('/api/system/startup?enable=' + enable, { method:'POST' }); }
+async function testWebhook() { const r = await api('/api/settings/test-webhook', { method:'POST' }); alert(r ? 'Webhook ping sent!' : 'Failed (check Webhook URL)'); }
+async function testRoute() {
+  const url = document.getElementById('testRouteUrl').value || 'http://httpbin.org/ip';
+  const r = await api('/api/router/test-route', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ url }) });
+  if (r) alert(`Route Test (${r.latencyMs} ms) -> HTTP ${r.statusCode}\n\n${r.snippet}`);
+}
+
+// Live SSE stream for instant router logs
+try {
+  const es = new EventSource('/api/events');
+  es.addEventListener('router_log', () => {
+    if (!document.getElementById('tab-router').classList.contains('hidden')) loadRouter();
+  });
+} catch {}
 
 refreshSummary(); loadProxies();
 setInterval(() => { refreshSummary(); if (!document.getElementById('tab-router').classList.contains('hidden')) loadRouter(); }, 2500);

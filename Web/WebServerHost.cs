@@ -107,6 +107,7 @@ public class WebServerHost
             if (root.TryGetProperty("stickySeconds", out var p8)) _pool.Router.StickySeconds = Math.Clamp(p8.GetInt32(), 10, 3600);
             if (root.TryGetProperty("allowLan", out var p9)) _pool.Router.AllowLan = p9.GetBoolean();
             if (root.TryGetProperty("webApiKey", out var p10)) _pool.Settings.WebApiKey = (p10.GetString() ?? "").Trim();
+            if (root.TryGetProperty("webhookUrl", out var p10b)) _pool.Settings.WebhookUrl = (p10b.GetString() ?? "").Trim();
             if (root.TryGetProperty("requireAuth", out var p11)) _pool.Router.RequireAuth = p11.GetBoolean();
             if (root.TryGetProperty("authUsername", out var p12)) _pool.Router.AuthUsername = (p12.GetString() ?? "").Trim();
             if (root.TryGetProperty("authPassword", out var p13)) _pool.Router.AuthPassword = p13.GetString() ?? "";
@@ -594,6 +595,97 @@ public class WebServerHost
             var res = ServiceEmulator.TryMatch(_pool.Emulation, ctx.Request.Host.Host, pathQ, clientIp, headers, _pool, _router.GetStats());
             if (res == null) return Results.NotFound(new { Error = "No matching emulation profile" });
             return Results.Content(res.Body, res.ContentType, Encoding.UTF8, res.StatusCode);
+        });
+
+        // SSE live event stream (Item 22)
+        _app.MapGet("/api/events", async (HttpContext ctx, CancellationToken reqCt) =>
+        {
+            ctx.Response.ContentType = "text/event-stream";
+            ctx.Response.Headers["Cache-Control"] = "no-cache";
+            var channel = System.Threading.Channels.Channel.CreateUnbounded<string>();
+
+            void OnLog(RouterRequestLog log)
+            {
+                var json = JsonSerializer.Serialize(log);
+                channel.Writer.TryWrite($"event: router_log\ndata: {json}\n\n");
+            }
+
+            _router.RequestLogged += OnLog;
+            try
+            {
+                await ctx.Response.WriteAsync($"event: connected\ndata: {{\"ok\":true}}\n\n", reqCt);
+                await ctx.Response.Body.FlushAsync(reqCt);
+
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, reqCt);
+                while (!linked.Token.IsCancellationRequested)
+                {
+                    if (await channel.Reader.WaitToReadAsync(linked.Token))
+                    {
+                        while (channel.Reader.TryRead(out var msg))
+                        {
+                            await ctx.Response.WriteAsync(msg, linked.Token);
+                        }
+                        await ctx.Response.Body.FlushAsync(linked.Token);
+                    }
+                }
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                _router.RequestLogged -= OnLog;
+            }
+        });
+
+        // Windows Startup toggle (Item 23)
+        _app.MapGet("/api/system/startup", () => Results.Ok(new { Enabled = StartupManager.IsEnabled() }));
+        _app.MapPost("/api/system/startup", (bool enable) =>
+        {
+            bool ok = StartupManager.SetEnabled(enable);
+            return ok ? Results.Ok(new { Enabled = StartupManager.IsEnabled() }) : Results.Problem("Failed to update Windows startup key");
+        });
+
+        // Test Route & Test Webhook (Items 20 & 24)
+        _app.MapPost("/api/router/test-route", async (HttpRequest req) =>
+        {
+            using var doc = await JsonDocument.ParseAsync(req.Body);
+            var targetUrl = doc.RootElement.TryGetProperty("url", out var uEl) ? uEl.GetString() : "http://httpbin.org/ip";
+            if (string.IsNullOrWhiteSpace(targetUrl)) targetUrl = "http://httpbin.org/ip";
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var handler = new HttpClientHandler
+                {
+                    Proxy = new System.Net.WebProxy($"http://127.0.0.1:{_pool.Router.HttpPort}"),
+                    UseProxy = true
+                };
+                using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(10) };
+                var resp = await http.GetAsync(targetUrl);
+                var body = await resp.Content.ReadAsStringAsync();
+                return Results.Ok(new
+                {
+                    Success = resp.IsSuccessStatusCode,
+                    StatusCode = (int)resp.StatusCode,
+                    LatencyMs = sw.ElapsedMilliseconds,
+                    Snippet = body.Length > 300 ? body[..300] : body
+                });
+            }
+            catch (Exception ex)
+            {
+                return Results.Ok(new { Success = false, StatusCode = 0, LatencyMs = sw.ElapsedMilliseconds, Snippet = ex.Message });
+            }
+        });
+
+        _app.MapPost("/api/settings/test-webhook", async () =>
+        {
+            if (string.IsNullOrWhiteSpace(_pool.Settings.WebhookUrl))
+                return Results.BadRequest(new { Error = "WebhookUrl is empty" });
+            await WebhookNotifier.NotifyAsync(_pool.Settings.WebhookUrl, "test_ping", new
+            {
+                alive = _pool.GetAlive().Count,
+                total = _pool.GetAll().Count
+            });
+            return Results.Ok(new { Sent = true });
         });
 
         await _app.StartAsync(ct);
