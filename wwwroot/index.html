@@ -292,6 +292,7 @@
       <div class="topbar-left">
         <span class="badge ok" id="hdrRouterState">Router Running</span>
         <span class="badge" id="hdrPorts">HTTP :8888 | SOCKS5 :1080</span>
+        <span class="badge" id="hdrNetIps" style="cursor:pointer" title="Click to copy Public IP" onclick="copyPublicIp()">LAN: - | WAN: -</span>
       </div>
       <div class="topbar-right">
         <span class="badge" id="hdrIpTypes">MOB: 0 | RES: 0 | DC: 0</span>
@@ -811,6 +812,9 @@ async function refreshSummary() {
   if (s.ipTypes) {
     document.getElementById('hdrIpTypes').textContent = `MOB: ${s.ipTypes.mobile} | RES: ${s.ipTypes.residential} | DC: ${s.ipTypes.datacenter}`;
   }
+  const lan = (s.localIps && s.localIps.length) ? s.localIps.join(', ') : '-';
+  window._publicIp = s.publicIp || '-';
+  document.getElementById('hdrNetIps').textContent = `LAN: ${lan} | WAN: ${window._publicIp}`;
   const curWork = s.working ?? s.alive ?? 0;
   if (window._lastWorkingCount !== undefined && window._lastWorkingCount !== curWork && !document.getElementById('tab-pool').classList.contains('hidden')) {
     loadProxies();
@@ -1046,6 +1050,7 @@ async function restoreBackup() {
   if (r) { alert(`Restored: ${r.addedProxies} proxies.`); loadProxies(); refreshSummary(); }
 }
 async function toggleRouter() { await api('/api/router/toggle', { method:'POST' }); refreshSummary(); }
+function copyPublicIp() { if (window._publicIp && window._publicIp !== '-') navigator.clipboard.writeText(window._publicIp); }
 async function toggleWorker(key) { await api('/api/settings/toggle?key=' + key, { method:'POST' }); refreshSummary(); }
 async function toggleSystemProxy() { await api('/api/system-proxy/toggle?enable=' + (!window._sysProxyOn), { method:'POST' }); refreshSummary(); }
 

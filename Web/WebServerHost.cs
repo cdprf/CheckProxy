@@ -68,7 +68,7 @@ public class WebServerHost
         });
 
         // Summary & stats
-        _app.MapGet("/api/summary", () =>
+        _app.MapGet("/api/summary", async () =>
         {
             var all = _pool.GetAll();
             var working = _pool.GetWorking();
@@ -78,6 +78,8 @@ public class WebServerHost
             var countries = working.Where(p => !string.IsNullOrWhiteSpace(p.CountryCode))
                 .Select(p => p.CountryCode).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(c => c).ToList();
             bool activeCheck = IsChecking || _pool.BgIsRunning;
+            var localIps = GetLocalLanIps();
+            var publicIp = await ProxyCheckerService.GetLocalPublicIpAsync(ct) ?? "";
             return Results.Ok(new
             {
                 Total = all.Count,
@@ -88,6 +90,8 @@ public class WebServerHost
                 Trash = trashCount,
                 Quarantined = all.Count(p => p.IsQuarantined),
                 AvgLatencyMs = working.Count > 0 ? (int)working.Average(p => p.LatencyMs) : 0,
+                LocalIps = localIps,
+                PublicIp = publicIp,
                 IpTypes = new
                 {
                     Mobile = working.Count(p => p.IpType == ProxyIpType.Mobile),
@@ -997,6 +1001,31 @@ public class WebServerHost
     {
         if (_app != null)
             await _app.StopAsync();
+    }
+
+    private static List<string> GetLocalLanIps()
+    {
+        var list = new List<string>();
+        try
+        {
+            foreach (var ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
+            {
+                if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up ||
+                    ni.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+                    continue;
+                foreach (var ua in ni.GetIPProperties().UnicastAddresses)
+                {
+                    if (ua.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+                        !System.Net.IPAddress.IsLoopback(ua.Address))
+                    {
+                        var ip = ua.Address.ToString();
+                        if (!ip.StartsWith("169.254.")) list.Add(ip);
+                    }
+                }
+            }
+        }
+        catch { }
+        return list.Distinct().ToList();
     }
 
     private static string LoadEmbeddedIndexHtml()
