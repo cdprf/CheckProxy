@@ -726,17 +726,19 @@ Accept: application/json</textarea>
       <section id="tab-apidocs" class="hidden">
         <div class="grid2" style="margin-bottom:16px">
           <div class="card">
-            <h3>API Key &amp; Authentication</h3>
+            <h3>Multi-API Key Management &amp; Authentication</h3>
             <div class="hint" style="margin-bottom:10px">
-              When a <b>Web API Key</b> is set, every <code>/api/*</code> request requires authentication via one of:
-              <code>X-Api-Key: &lt;KEY&gt;</code>, <code>Authorization: Bearer &lt;KEY&gt;</code>, or <code>?apiKey=&lt;KEY&gt;</code>.
-              Leave empty for open local access.
+              Generate multiple named API keys. When at least one key is enabled (or Legacy Web API Key is set), all <code>/api/*</code> requests require <code>X-Api-Key</code>, <code>Authorization: Bearer</code>, or <code>?apiKey=</code>.
             </div>
             <div class="toolbar">
-              <input id="docApiKeyInput" placeholder="No API Key set (open access)" style="flex:1"/>
-              <button class="btn green" onclick="genSaveApiKey()">Generate &amp; Save</button>
-              <button class="btn primary" onclick="saveDocApiKey()">Save Key</button>
-              <button class="btn red" onclick="clearDocApiKey()">Clear</button>
+              <input id="newKeyName" placeholder="Key Name (e.g. Scraper-1)" style="flex:1"/>
+              <button class="btn green" onclick="createNewApiKey()">+ Generate API Key</button>
+            </div>
+            <div class="table-wrap" style="margin-bottom:12px">
+              <table>
+                <thead><tr><th>Name</th><th>Key</th><th>Status</th><th>Uses</th><th>Actions</th></tr></thead>
+                <tbody id="apiKeysRows"></tbody>
+              </table>
             </div>
             <div class="field-label">Quick Auth Example</div>
             <pre id="docAuthExample" style="background:var(--input-bg);border:1px solid var(--border);border-radius:8px;padding:10px;font-size:12px;overflow-x:auto"></pre>
@@ -857,9 +859,27 @@ const apiEndpoints = [
 
 async function loadApiDocs() {
   const s = await api('/api/summary');
-  const key = (s && s.settings && s.settings.webApiKey) ? s.settings.webApiKey : '';
-  if (key) localStorage.setItem('cp_api_key', key);
-  document.getElementById('docApiKeyInput').value = key;
+  const kr = await api('/api/keys');
+  const keys = (kr && kr.keys) ? kr.keys : [];
+  const active = keys.find(k => k.enabled);
+  const key = window._selectedDocKey || (active ? active.key : '') || ((s && s.settings && s.settings.webApiKey) ? s.settings.webApiKey : '');
+  if (key && !localStorage.getItem('cp_api_key')) localStorage.setItem('cp_api_key', key);
+
+  document.getElementById('apiKeysRows').innerHTML = keys.map(k => `
+    <tr>
+      <td><b>${k.name}</b></td>
+      <td><code>${k.key}</code></td>
+      <td><span class="pill ${k.enabled ? 'alive' : 'dead'}">${k.enabled ? 'Active' : 'Disabled'}</span></td>
+      <td class="mono">${k.requestCount || 0}</td>
+      <td style="white-space:nowrap">
+        <button class="btn" onclick="navigator.clipboard.writeText('${k.key}')">Copy</button>
+        <button class="btn" onclick="useKeyInDocs('${k.key}')">Use</button>
+        <button class="btn" onclick="toggleApiKey('${k.id}')">Toggle</button>
+        <button class="btn red" onclick="deleteApiKey('${k.id}')">✕</button>
+      </td>
+    </tr>
+  `).join('') || '<tr><td colspan="5" class="hint">No multi-keys yet (open local access unless Legacy Key is set in Settings).</td></tr>';
+
   const hdr = key ? ` -H "X-Api-Key: ${key}"` : '';
   const base = window.location.origin;
   document.getElementById('docAuthExample').textContent =
@@ -870,34 +890,30 @@ async function loadApiDocs() {
   document.getElementById('docRouterExample').textContent =
 `# Standard HTTP Router:\ncurl -x http://127.0.0.1:${hp} http://httpbin.org/ip\n\n# Targeted Mobile / Country / Sticky Session:\ncurl -x http://user-country-US-iptype-mobile-session-s1:pass@127.0.0.1:${hp} http://httpbin.org/ip\n\n# SOCKS5 Router:\ncurl --socks5 127.0.0.1:${sp} http://httpbin.org/ip`;
 
-  document.getElementById('apiDocsRows').innerHTML = apiEndpoints.map(([m, path, desc, ex], i) => {
-    const fullEx = ex.replace('http://127.0.0.1:5050', base).replace('curl ', 'curl' + hdr + ' ');
-    return `<tr>
+  document.getElementById('apiDocsRows').innerHTML = apiEndpoints.map(([m, path, desc, ex], i) => `
+    <tr>
       <td><span class="pill ${m === 'GET' ? 'alive' : 'proto'}">${m}</span></td>
       <td><code>${path}</code></td>
       <td style="font-size:12px;color:var(--muted)">${desc}</td>
       <td><button class="btn" onclick="copyDocCmd(${i})">Copy cURL</button></td>
-    </tr>`;
-  }).join('');
+    </tr>`).join('');
   window._docCmds = apiEndpoints.map(e => e[3].replace('http://127.0.0.1:5050', base).replace('curl ', 'curl' + hdr + ' '));
 }
 
 function copyDocCmd(i) { if (window._docCmds && window._docCmds[i]) navigator.clipboard.writeText(window._docCmds[i]); }
-async function saveDocApiKey() {
-  const k = document.getElementById('docApiKeyInput').value.trim();
-  await api('/api/settings', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ webApiKey: k }) });
-  if (k) localStorage.setItem('cp_api_key', k); else localStorage.removeItem('cp_api_key');
+function useKeyInDocs(k) { window._selectedDocKey = k; localStorage.setItem('cp_api_key', k); loadApiDocs(); }
+async function createNewApiKey() {
+  const name = document.getElementById('newKeyName').value.trim() || 'API Key';
+  const created = await api('/api/keys', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name }) });
+  if (created && created.key) {
+    localStorage.setItem('cp_api_key', created.key);
+    window._selectedDocKey = created.key;
+    document.getElementById('newKeyName').value = '';
+  }
   loadApiDocs();
 }
-async function genSaveApiKey() {
-  const k = 'cp_' + Array.from(crypto.getRandomValues(new Uint8Array(12))).map(b => b.toString(16).padStart(2,'0')).join('');
-  document.getElementById('docApiKeyInput').value = k;
-  await saveDocApiKey();
-}
-async function clearDocApiKey() {
-  document.getElementById('docApiKeyInput').value = '';
-  await saveDocApiKey();
-}
+async function toggleApiKey(id) { await api('/api/keys/' + id + '/toggle', { method:'POST' }); loadApiDocs(); }
+async function deleteApiKey(id) { await api('/api/keys/' + id, { method:'DELETE' }); loadApiDocs(); }
 
 async function refreshSummary() {
   const s = await api('/api/summary');

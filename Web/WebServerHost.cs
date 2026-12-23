@@ -37,19 +37,41 @@ public class WebServerHost
 
         _app = builder.Build();
 
-        // Optional Web API Key middleware when Settings.WebApiKey is configured
+        // Optional Web API Key middleware (supports legacy WebApiKey + multi-key ApiKeys)
         _app.Use(async (ctx, next) =>
         {
-            var key = _pool.Settings.WebApiKey;
-            if (!string.IsNullOrWhiteSpace(key) && ctx.Request.Path.StartsWithSegments("/api"))
+            var legacyKey = _pool.Settings.WebApiKey;
+            var activeKeys = _pool.Settings.ApiKeys.Where(k => k.Enabled && !string.IsNullOrWhiteSpace(k.Key)).ToList();
+            bool authRequired = !string.IsNullOrWhiteSpace(legacyKey) || activeKeys.Count > 0;
+
+            if (authRequired && ctx.Request.Path.StartsWithSegments("/api"))
             {
                 var headerKey = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
                 var bearer = ctx.Request.Headers["Authorization"].FirstOrDefault();
                 var queryKey = ctx.Request.Query["apiKey"].FirstOrDefault();
-                bool ok = string.Equals(headerKey, key, StringComparison.Ordinal) ||
-                          string.Equals(queryKey, key, StringComparison.Ordinal) ||
-                          (bearer != null && bearer.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) &&
-                           string.Equals(bearer[7..].Trim(), key, StringComparison.Ordinal));
+                var provided = !string.IsNullOrWhiteSpace(headerKey) ? headerKey.Trim()
+                    : (!string.IsNullOrWhiteSpace(queryKey) ? queryKey.Trim()
+                    : (bearer != null && bearer.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ? bearer[7..].Trim() : null));
+
+                bool ok = false;
+                if (!string.IsNullOrWhiteSpace(provided))
+                {
+                    if (!string.IsNullOrWhiteSpace(legacyKey) && string.Equals(provided, legacyKey, StringComparison.Ordinal))
+                    {
+                        ok = true;
+                    }
+                    else
+                    {
+                        var matched = activeKeys.FirstOrDefault(k => string.Equals(k.Key, provided, StringComparison.Ordinal));
+                        if (matched != null)
+                        {
+                            ok = true;
+                            matched.LastUsedUtc = DateTime.UtcNow;
+                            matched.RequestCount++;
+                        }
+                    }
+                }
+
                 if (!ok)
                 {
                     ctx.Response.StatusCode = 401;
@@ -188,6 +210,48 @@ public class WebServerHost
 
             _pool.Save();
             return Results.Ok(_pool.Settings);
+        });
+
+        // Multi-API Key management
+        _app.MapGet("/api/keys", () => Results.Ok(new
+        {
+            LegacyKey = _pool.Settings.WebApiKey,
+            Keys = _pool.Settings.ApiKeys
+        }));
+
+        _app.MapPost("/api/keys", async (HttpRequest req) =>
+        {
+            using var doc = await JsonDocument.ParseAsync(req.Body);
+            var root = doc.RootElement;
+            var name = root.TryGetProperty("name", out var nEl) ? (nEl.GetString() ?? "API Key").Trim() : "API Key";
+            var customKey = root.TryGetProperty("key", out var kEl) ? (kEl.GetString() ?? "").Trim() : "";
+            var entry = new ApiKeyEntry
+            {
+                Name = string.IsNullOrWhiteSpace(name) ? "API Key" : name,
+                Key = string.IsNullOrWhiteSpace(customKey) ? $"cp_{Guid.NewGuid():N}"[..27] : customKey,
+                Enabled = true,
+                CreatedUtc = DateTime.UtcNow
+            };
+            _pool.Settings.ApiKeys.Add(entry);
+            _pool.Save();
+            return Results.Ok(entry);
+        });
+
+        _app.MapPost("/api/keys/{id}/toggle", (string id) =>
+        {
+            var match = _pool.Settings.ApiKeys.FirstOrDefault(k => k.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (match == null) return Results.NotFound();
+            match.Enabled = !match.Enabled;
+            _pool.Save();
+            return Results.Ok(match);
+        });
+
+        _app.MapDelete("/api/keys/{id}", (string id) =>
+        {
+            int removed = _pool.Settings.ApiKeys.RemoveAll(k => k.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (removed == 0) return Results.NotFound();
+            _pool.Save();
+            return Results.Ok();
         });
 
         // Proxies CRUD & operations

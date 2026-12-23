@@ -225,6 +225,7 @@ public class PoolSettings
     public int QuarantineRecoverMinutes { get; set; } = 30;
     public int DeadRetentionHours { get; set; } = 24;
     public string WebApiKey { get; set; } = string.Empty;
+    public List<ApiKeyEntry> ApiKeys { get; set; } = new();
     public string WebhookUrl { get; set; } = string.Empty;
     public int MaxAllowedLatencyMs { get; set; } = 0;
     public bool ExcludeTlsMitm { get; set; } = false;
@@ -236,4 +237,15 @@ public class PoolSettings
     public int ScheduledExportMinutes { get; set; } = 0;
     public string ScheduledExportPath { get; set; } = "data/exports/working.txt";
     public string TestUrl { get; set; } = "http://httpbin.org/headers";
+}
+
+public class ApiKeyEntry
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string Name { get; set; } = "API Key";
+    public string Key { get; set; } = string.Empty;
+    public bool Enabled { get; set; } = true;
+    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? LastUsedUtc { get; set; }
+    public long RequestCount { get; set; }
 }
