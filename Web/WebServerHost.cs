@@ -199,7 +199,42 @@ public class WebServerHost
         });
 
         // Finder & Sources
-        _app.MapGet("/api/sources", () => Results.Ok(_pool.Sources));
+        _app.MapGet("/api/sources", () =>
+        {
+            _pool.RefreshSourceYieldStats();
+            return Results.Ok(_pool.Sources);
+        });
+
+        _app.MapPost("/api/finder/scan-cidr", async (string cidr, string? ports, bool? autoCheck) =>
+        {
+            if (string.IsNullOrWhiteSpace(cidr)) return Results.BadRequest();
+            var portList = (ports ?? "8080,3128,1080,8888")
+                .Split(',', StringSplitOptions.RemoveEmptyEntries)
+                .Select(s => int.TryParse(s.Trim(), out int p) ? p : 0)
+                .Where(p => p > 0 && p <= 65535)
+                .Distinct()
+                .ToArray();
+            if (portList.Length == 0) portList = new[] { 8080, 3128, 1080 };
+
+            var found = await ProxyFinder.ScanCidrAsync(cidr, portList);
+            int added = _pool.UpsertRange(found);
+            if (autoCheck == true && found.Count > 0)
+            {
+                _ = Task.Run(async () =>
+                {
+                    var res = await _checker.CheckBatchAsync(found, _pool.Settings.CheckConcurrency, _pool.Settings.CheckTimeoutMs, _pool.Settings.TestUrl);
+                    _pool.UpsertRange(res, preserveStats: false);
+                });
+            }
+            return Results.Ok(new { Found = found.Count, Added = added });
+        });
+
+        _app.MapPost("/api/finder/local-tunnels", async () =>
+        {
+            var found = await ProxyFinder.DiscoverLocalTunnelsAsync();
+            int added = _pool.UpsertRange(found, preserveStats: false);
+            return Results.Ok(new { Found = found.Count, Added = added, Tunnels = found });
+        });
 
         _app.MapPost("/api/sources", async (HttpRequest req) =>
         {

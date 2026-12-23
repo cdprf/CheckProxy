@@ -127,6 +127,64 @@ public class ProxyPool
         return added;
     }
 
+    public void RefreshSourceYieldStats()
+    {
+        var aliveBySource = _proxies.Values
+            .Where(p => p.IsAlive && !p.IsQuarantined && !string.IsNullOrWhiteSpace(p.Source))
+            .GroupBy(p => p.Source, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var src in Sources)
+        {
+            src.AliveCount = aliveBySource.TryGetValue(src.Name, out int cnt) ? cnt : 0;
+        }
+    }
+
+    public string DropFolderPath
+    {
+        get
+        {
+            var d = Path.Combine(Path.GetDirectoryName(_dataFilePath)!, "drop");
+            Directory.CreateDirectory(d);
+            return d;
+        }
+    }
+
+    public FileSystemWatcher StartDropFolderWatcher(Func<List<ProxyEntry>, Task> onNewEntries)
+    {
+        var watcher = new FileSystemWatcher(DropFolderPath)
+        {
+            IncludeSubdirectories = false,
+            NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite
+        };
+
+        FileSystemEventHandler handler = (_, e) =>
+        {
+            if (e.FullPath.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ||
+                e.FullPath.EndsWith(".csv", StringComparison.OrdinalIgnoreCase) ||
+                e.FullPath.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+            {
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(350);
+                    try
+                    {
+                        var text = await File.ReadAllTextAsync(e.FullPath);
+                        var parsed = ProxyFinder.ParseContent(text, ProxyProtocol.Http, $"drop:{Path.GetFileName(e.FullPath)}");
+                        int added = UpsertRange(parsed);
+                        if (added > 0) await onNewEntries(parsed);
+                    }
+                    catch { }
+                });
+            }
+        };
+
+        watcher.Created += handler;
+        watcher.Changed += handler;
+        watcher.EnableRaisingEvents = true;
+        return watcher;
+    }
+
     public bool Remove(string id)
     {
         bool removed = _proxies.TryRemove(id, out _);

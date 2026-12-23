@@ -87,14 +87,26 @@ public class ProxyEntry
     }
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum SourceFormat
+{
+    Auto,
+    Text,
+    Json,
+    HtmlTable
+}
+
 public class ProxySourceConfig
 {
     public string Name { get; set; } = string.Empty;
     public string Url { get; set; } = string.Empty;
     public ProxyProtocol DefaultProtocol { get; set; } = ProxyProtocol.Http;
+    public SourceFormat Format { get; set; } = SourceFormat.Auto;
     public bool Enabled { get; set; } = true;
     public DateTime? LastFetchedUtc { get; set; }
     public int LastFoundCount { get; set; }
+    public int AliveCount { get; set; }
+    public double YieldPercent => LastFoundCount > 0 ? Math.Round((AliveCount / (double)LastFoundCount) * 100.0, 1) : 0;
 }
 
 public class RoutingRule

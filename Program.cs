@@ -147,6 +147,35 @@ public static class Program
         sourcesCmd.AddCommand(srcAdd);
         sourcesCmd.AddCommand(srcRm);
 
+        // 7. scan command (CIDR / local tunnel discovery)
+        var scanCmd = new Command("scan", "Scan a CIDR IP range or discover local Tor/VPN tunnels");
+        var cidrOpt = new Option<string?>("--cidr", "CIDR range to scan (e.g. 192.168.1.0/24)");
+        var portsOpt = new Option<string>("--ports", () => "8080,3128,1080,8888", "Comma-separated ports");
+        var localOpt = new Option<bool>("--local-tunnels", () => false, "Discover local Tor/SSH/Clash/V2Ray tunnels");
+        scanCmd.AddOption(cidrOpt);
+        scanCmd.AddOption(portsOpt);
+        scanCmd.AddOption(localOpt);
+        scanCmd.SetHandler(async (cidr, ports, local) =>
+        {
+            var pool = new ProxyPool();
+            if (local)
+            {
+                var tunnels = await ProxyFinder.DiscoverLocalTunnelsAsync();
+                pool.UpsertRange(tunnels, preserveStats: false);
+                AnsiConsole.MarkupLine($"[green]Discovered {tunnels.Count} local tunnel(s).[/]");
+                PrintProxyTable(tunnels);
+            }
+            if (!string.IsNullOrWhiteSpace(cidr))
+            {
+                var portArr = ports.Split(',', StringSplitOptions.RemoveEmptyEntries)
+                    .Select(s => int.TryParse(s.Trim(), out int p) ? p : 0).Where(p => p > 0).ToArray();
+                var found = await AnsiConsole.Status().StartAsync($"Scanning {cidr}...", async _ =>
+                    await ProxyFinder.ScanCidrAsync(cidr, portArr));
+                int added = pool.UpsertRange(found);
+                AnsiConsole.MarkupLine($"[green]Open ports found: {found.Count} ({added} added to pool).[/]");
+            }
+        }, cidrOpt, portsOpt, localOpt);
+
         // Backward compatibility: allow `checkproxy 1.2.3.4:8080` directly on root
         root.AddArgument(proxyArg);
         root.AddOption(fileOpt);
@@ -167,6 +196,7 @@ public static class Program
         root.AddCommand(serveCmd);
         root.AddCommand(tuiCmd);
         root.AddCommand(sourcesCmd);
+        root.AddCommand(scanCmd);
 
         return await root.InvokeAsync(args);
     }
@@ -266,6 +296,11 @@ public static class Program
 
         router.Start();
         await web.StartAsync(webPort, allowLan, cts.Token);
+        using var dropWatcher = pool.StartDropFolderWatcher(async newEntries =>
+        {
+            var res = await checker.CheckBatchAsync(newEntries, pool.Settings.CheckConcurrency, pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
+            pool.UpsertRange(res, preserveStats: false);
+        });
 
         var webUrl = $"http://{(allowLan ? "0.0.0.0" : "127.0.0.1")}:{webPort}";
         AnsiConsole.Write(new Panel(
@@ -328,6 +363,11 @@ public static class Program
         using var cts = new CancellationTokenSource();
         router.Start();
         await web.StartAsync(webPort, allowLan, cts.Token);
+        using var dropWatcher = pool.StartDropFolderWatcher(async newEntries =>
+        {
+            var res = await checker.CheckBatchAsync(newEntries, pool.Settings.CheckConcurrency, pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
+            pool.UpsertRange(res, preserveStats: false);
+        });
         _ = StartContinuousPoolExpanderAsync(pool, checker, cts.Token);
 
         string lastAction = "Ready. Keys: [F] Find  [C] Check Unchecked  [K] Clean Dead  [R] Toggle Router  [Q] Quit";

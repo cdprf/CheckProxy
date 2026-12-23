@@ -126,7 +126,16 @@
     <div class="toolbar">
       <button class="btn green" onclick="runFinder(true)">🔍 Fetch All &amp; Auto-Check</button>
       <button class="btn primary" onclick="runFinder(false)">Fetch All Only</button>
+      <button class="btn" onclick="discoverLocalTunnels()">🧅 Discover Local Tunnels (Tor/V2Ray)</button>
       <button class="btn" onclick="resetDefaultSources()">↻ Restore Default Sources</button>
+    </div>
+    <div class="card" style="margin-bottom:14px">
+      <div class="toolbar" style="margin-bottom:0">
+        <span style="font-size:12.5px;font-weight:600">CIDR Port Scanner:</span>
+        <input id="cidrInput" placeholder="192.168.1.0/24" style="width:170px"/>
+        <input id="cidrPorts" value="8080,3128,1080,8888" style="width:190px"/>
+        <button class="btn amber" onclick="scanCidr()">⚡ Scan CIDR</button>
+      </div>
     </div>
     <div class="grid2" style="margin-bottom:14px">
       <div class="card">
@@ -156,7 +165,7 @@
       </div>
     </div>
     <table>
-      <thead><tr><th>Name</th><th>Protocol</th><th>URL</th><th>Last Found</th><th>Enabled</th><th>Actions</th></tr></thead>
+      <thead><tr><th>Name</th><th>Protocol</th><th>URL</th><th>Found / Alive</th><th>Yield</th><th>Enabled</th><th>Actions</th></tr></thead>
       <tbody id="sourceRows"></tbody>
     </table>
   </section>
@@ -352,14 +361,22 @@ async function loadSources() {
   const list = await api('/api/sources');
   if (!list) return;
   document.getElementById('sourceRows').innerHTML = list.map((s, idx) => `
-    <tr><td><b>${s.name}</b></td><td><span class="pill proto">${s.defaultProtocol}</span></td>
-    <td><code>${s.url}</code></td><td>${s.lastFoundCount}</td><td>${s.enabled ? '✅' : '❌'}</td>
+    <tr><td><b>${s.name}</b> <span style="font-size:11px;color:var(--muted)">(${s.format || 'Auto'})</span></td><td><span class="pill proto">${s.defaultProtocol}</span></td>
+    <td><code>${s.url}</code></td><td>${s.lastFoundCount} / <b style="color:var(--green)">${s.aliveCount || 0}</b></td><td>${s.yieldPercent || 0}%</td><td>${s.enabled ? '✅' : '❌'}</td>
     <td>
       <button class="btn" onclick="fetchOneSource(${idx})" title="Fetch Now">🔍</button>
       <button class="btn" onclick="toggleSource(${idx})" title="Enable/Disable">⏯</button>
       <button class="btn red" onclick="delSource(${idx})" title="Delete">✕</button>
     </td></tr>
   `).join('');
+}
+async function discoverLocalTunnels() { await api('/api/finder/local-tunnels', { method:'POST' }); loadProxies(); refreshSummary(); }
+async function scanCidr() {
+  const cidr = document.getElementById('cidrInput').value.trim();
+  const ports = document.getElementById('cidrPorts').value.trim();
+  if (!cidr) return;
+  await api(`/api/finder/scan-cidr?cidr=${encodeURIComponent(cidr)}&ports=${encodeURIComponent(ports)}&autoCheck=true`, { method:'POST' });
+  loadProxies(); refreshSummary();
 }
 async function bulkAddSources() {
   const urls = document.getElementById('bulkSrcBox').value;
