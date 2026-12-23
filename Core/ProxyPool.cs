@@ -10,6 +10,7 @@ public class ProxyPoolState
     public List<ProxySourceConfig> Sources { get; set; } = new();
     public RouterConfig Router { get; set; } = new();
     public PoolSettings Settings { get; set; } = new();
+    public EmulationConfig Emulation { get; set; } = new();
 }
 
 public class ProxyPool
@@ -23,6 +24,7 @@ public class ProxyPool
     public List<ProxySourceConfig> Sources { get; private set; } = new();
     public RouterConfig Router { get; private set; } = new();
     public PoolSettings Settings { get; private set; } = new();
+    public EmulationConfig Emulation { get; private set; } = new();
 
     public event Action? PoolChanged;
 
@@ -50,6 +52,7 @@ public class ProxyPool
                     Sources = state.Sources.Count > 0 ? state.Sources : ProxyFinder.GetDefaultSources();
                     Router = state.Router ?? new RouterConfig();
                     Settings = state.Settings ?? new PoolSettings();
+                    Emulation = state.Emulation ?? new EmulationConfig();
                     return;
                 }
             }
@@ -59,6 +62,7 @@ public class ProxyPool
         Sources = ProxyFinder.GetDefaultSources();
         Router = new RouterConfig();
         Settings = new PoolSettings();
+        Emulation = new EmulationConfig();
     }
 
     public void Save()
@@ -72,7 +76,8 @@ public class ProxyPool
                     Proxies = _proxies.Values.ToList(),
                     Sources = Sources,
                     Router = Router,
-                    Settings = Settings
+                    Settings = Settings,
+                    Emulation = Emulation
                 };
                 var json = JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true });
                 var tmp = _dataFilePath + ".tmp";

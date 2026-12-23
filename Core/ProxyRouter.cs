@@ -121,6 +121,7 @@ public class ProxyRouter
 
                 string targetHost;
                 int targetPort;
+                string pathAndQuery = "/";
                 if (isConnect)
                 {
                     var hp = rawTarget.Split(':');
@@ -134,9 +135,27 @@ public class ProxyRouter
                         : $"http://{ExtractHostHeader(lines)}{rawTarget}");
                     targetHost = uri.Host;
                     targetPort = uri.Port;
+                    pathAndQuery = uri.PathAndQuery;
                 }
 
                 targetDisplay = $"{targetHost}:{targetPort}";
+
+                // Check Router-level Service Emulation for plain HTTP requests
+                if (!isConnect && _pool.Emulation.InterceptInRouter)
+                {
+                    var reqHeaders = ParseHeadersDict(lines);
+                    var clientIp = (client.Client.RemoteEndPoint as IPEndPoint)?.Address.ToString() ?? "127.0.0.1";
+                    var emulated = ServiceEmulator.TryMatch(_pool.Emulation, targetHost, pathAndQuery, clientIp, reqHeaders);
+                    if (emulated != null)
+                    {
+                        var rawResp = ServiceEmulator.BuildRawHttpResponse(emulated);
+                        await clientStream.WriteAsync(rawResp, ct);
+                        Interlocked.Increment(ref _successRequests);
+                        Interlocked.Add(ref _bytesTransferred, rawResp.Length);
+                        LogRequest("HTTP", targetDisplay + pathAndQuery, "EMULATED", true, (int)sw.ElapsedMilliseconds, rawResp.Length, "");
+                        return;
+                    }
+                }
                 var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 int maxAttempts = Math.Max(1, _pool.Router.MaxRetries);
 
@@ -524,6 +543,22 @@ public class ProxyRouter
                 return l[5..].Trim();
         }
         return "";
+    }
+
+    private static Dictionary<string, string> ParseHeadersDict(string[] lines)
+    {
+        var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 1; i < lines.Length; i++)
+        {
+            var idx = lines[i].IndexOf(':');
+            if (idx > 0)
+            {
+                var k = lines[i][..idx].Trim();
+                var v = lines[i][(idx + 1)..].Trim();
+                dict[k] = v;
+            }
+        }
+        return dict;
     }
 
     private static async Task<bool> ReadExactAsync(Stream stream, byte[] buffer, CancellationToken ct)

@@ -329,6 +329,48 @@ public class WebServerHost
             return Results.Ok(new { Enabled = enable, Server = enable ? $"127.0.0.1:{_pool.Router.HttpPort}" : "" });
         });
 
+        // Service Emulation APIs & Direct Emulated Endpoints (/emulate/...)
+        _app.MapGet("/api/emulation", () => Results.Ok(_pool.Emulation));
+
+        _app.MapPost("/api/emulation", async (HttpRequest req) =>
+        {
+            var cfg = await JsonSerializer.DeserializeAsync<EmulationConfig>(req.Body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (cfg == null) return Results.BadRequest();
+            _pool.Emulation.InterceptInRouter = cfg.InterceptInRouter;
+            _pool.Emulation.EmulateHttpBin = cfg.EmulateHttpBin;
+            _pool.Emulation.EmulateIpify = cfg.EmulateIpify;
+            _pool.Emulation.EmulateIpApi = cfg.EmulateIpApi;
+            _pool.Emulation.EmulateOpenAi = cfg.EmulateOpenAi;
+            _pool.Save();
+            return Results.Ok(_pool.Emulation);
+        });
+
+        _app.MapPost("/api/emulation/mocks", async (HttpRequest req) =>
+        {
+            var mock = await JsonSerializer.DeserializeAsync<MockEndpointRule>(req.Body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (mock == null) return Results.BadRequest();
+            _pool.Emulation.CustomMocks.Add(mock);
+            _pool.Save();
+            return Results.Ok(_pool.Emulation.CustomMocks);
+        });
+
+        _app.MapDelete("/api/emulation/mocks/{id}", (string id) =>
+        {
+            _pool.Emulation.CustomMocks.RemoveAll(m => m.Id == id);
+            _pool.Save();
+            return Results.Ok(_pool.Emulation.CustomMocks);
+        });
+
+        _app.Map("/emulate/{**rest}", (HttpContext ctx) =>
+        {
+            var headers = ctx.Request.Headers.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase);
+            var clientIp = ctx.Connection.RemoteIpAddress?.ToString() ?? "127.0.0.1";
+            var pathQ = ctx.Request.Path + ctx.Request.QueryString;
+            var res = ServiceEmulator.TryMatch(_pool.Emulation, ctx.Request.Host.Host, pathQ, clientIp, headers);
+            if (res == null) return Results.NotFound(new { Error = "No matching emulation profile" });
+            return Results.Content(res.Body, res.ContentType, Encoding.UTF8, res.StatusCode);
+        });
+
         await _app.StartAsync(ct);
     }
 

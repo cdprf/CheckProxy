@@ -61,6 +61,7 @@
   <button class="active" onclick="showTab('pool', this)">Proxy Pool</button>
   <button onclick="showTab('finder', this)">Finder &amp; Sources</button>
   <button onclick="showTab('router', this)">Router &amp; Live Logs</button>
+  <button onclick="showTab('emulation', this)">Service Emulation</button>
   <button onclick="showTab('settings', this)">Settings</button>
 </nav>
 
@@ -182,6 +183,40 @@
     </table>
   </section>
 
+  <!-- TAB: SERVICE EMULATION -->
+  <section id="tab-emulation" class="hidden">
+    <div class="grid2" style="margin-bottom:16px">
+      <div class="card">
+        <h3 style="margin-top:0">Built-in Service Profiles</h3>
+        <div style="display:flex;flex-direction:column;gap:8px;font-size:13px;margin-bottom:12px">
+          <label><input type="checkbox" id="emIntercept"/> <b>Intercept matching domains in HTTP Router (:8888)</b></label>
+          <label><input type="checkbox" id="emHttpbin"/> Emulate <code>httpbin.org</code> (<a href="/emulate/httpbin/headers" target="_blank" style="color:var(--cyan)">/emulate/httpbin/headers</a>)</label>
+          <label><input type="checkbox" id="emIpify"/> Emulate <code>api.ipify.org</code> (<a href="/emulate/ipify?format=json" target="_blank" style="color:var(--cyan)">/emulate/ipify</a>)</label>
+          <label><input type="checkbox" id="emIpApi"/> Emulate <code>ip-api.com</code> (<a href="/emulate/ip-api/8.8.8.8" target="_blank" style="color:var(--cyan)">/emulate/ip-api/8.8.8.8</a>)</label>
+          <label><input type="checkbox" id="emOpenAi"/> Emulate <code>api.openai.com/v1/models</code> (<a href="/emulate/openai/v1/models" target="_blank" style="color:var(--cyan)">/emulate/openai/v1/models</a>)</label>
+        </div>
+        <button class="btn primary" onclick="saveEmulation()">Save Emulation Profiles</button>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0">Add Custom Mock Endpoint</h3>
+        <div class="toolbar">
+          <input id="mkName" placeholder="Name" style="width:130px"/>
+          <input id="mkHost" placeholder="Host (* or api.example.com)" style="flex:1"/>
+          <input id="mkPath" placeholder="Path (/v1/test)" style="width:140px"/>
+          <input id="mkCode" type="number" value="200" style="width:75px"/>
+        </div>
+        <textarea id="mkBody" rows="3" style="width:100%;margin-bottom:8px">{"status":"ok","emulated":true}</textarea>
+        <button class="btn green" onclick="addMock()">+ Add Custom Mock</button>
+      </div>
+    </div>
+
+    <table>
+      <thead><tr><th>Name</th><th>Host Pattern</th><th>Path Pattern</th><th>Status</th><th>Body Preview</th><th>Action</th></tr></thead>
+      <tbody id="mockRows"></tbody>
+    </table>
+  </section>
+
   <!-- TAB: SETTINGS -->
   <section id="tab-settings" class="hidden">
     <div class="card" style="max-width:640px">
@@ -207,6 +242,7 @@ function showTab(name, btn) {
   btn.classList.add('active');
   if (name === 'finder') loadSources();
   if (name === 'router') loadRouter();
+  if (name === 'emulation') loadEmulation();
   if (name === 'settings') loadSettings();
 }
 
@@ -331,6 +367,42 @@ async function saveSettings() {
   }) });
   refreshSummary();
 }
+async function loadEmulation() {
+  const e = await api('/api/emulation');
+  if (!e) return;
+  document.getElementById('emIntercept').checked = e.interceptInRouter;
+  document.getElementById('emHttpbin').checked = e.emulateHttpBin;
+  document.getElementById('emIpify').checked = e.emulateIpify;
+  document.getElementById('emIpApi').checked = e.emulateIpApi;
+  document.getElementById('emOpenAi').checked = e.emulateOpenAi;
+  document.getElementById('mockRows').innerHTML = (e.customMocks || []).map(m => `
+    <tr><td><b>${m.name}</b></td><td><code>${m.hostPattern}</code></td><td><code>${m.pathPattern}</code></td>
+    <td>${m.statusCode}</td><td><code>${(m.body || '').slice(0,60)}</code></td>
+    <td><button class="btn red" onclick="delMock('${m.id}')">✕</button></td></tr>
+  `).join('');
+}
+async function saveEmulation() {
+  await api('/api/emulation', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+    interceptInRouter: document.getElementById('emIntercept').checked,
+    emulateHttpBin: document.getElementById('emHttpbin').checked,
+    emulateIpify: document.getElementById('emIpify').checked,
+    emulateIpApi: document.getElementById('emIpApi').checked,
+    emulateOpenAi: document.getElementById('emOpenAi').checked
+  }) });
+  loadEmulation();
+}
+async function addMock() {
+  await api('/api/emulation/mocks', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+    name: document.getElementById('mkName').value || 'Mock',
+    hostPattern: document.getElementById('mkHost').value || '*',
+    pathPattern: document.getElementById('mkPath').value || '/mock',
+    statusCode: +document.getElementById('mkCode').value || 200,
+    contentType: 'application/json',
+    body: document.getElementById('mkBody').value || '{}'
+  }) });
+  loadEmulation();
+}
+async function delMock(id) { await api('/api/emulation/mocks/' + id, { method:'DELETE' }); loadEmulation(); }
 async function runFinder(autoCheck) { await api(`/api/finder/run?autoCheck=${autoCheck}`, { method:'POST' }); loadSources(); loadProxies(); refreshSummary(); }
 
 async function loadRouter() {
