@@ -37,6 +37,29 @@ public class WebServerHost
 
         _app = builder.Build();
 
+        // Optional Web API Key middleware when Settings.WebApiKey is configured
+        _app.Use(async (ctx, next) =>
+        {
+            var key = _pool.Settings.WebApiKey;
+            if (!string.IsNullOrWhiteSpace(key) && ctx.Request.Path.StartsWithSegments("/api"))
+            {
+                var headerKey = ctx.Request.Headers["X-Api-Key"].FirstOrDefault();
+                var bearer = ctx.Request.Headers["Authorization"].FirstOrDefault();
+                var queryKey = ctx.Request.Query["apiKey"].FirstOrDefault();
+                bool ok = string.Equals(headerKey, key, StringComparison.Ordinal) ||
+                          string.Equals(queryKey, key, StringComparison.Ordinal) ||
+                          (bearer != null && bearer.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) &&
+                           string.Equals(bearer[7..].Trim(), key, StringComparison.Ordinal));
+                if (!ok)
+                {
+                    ctx.Response.StatusCode = 401;
+                    await ctx.Response.WriteAsync("Unauthorized: invalid or missing X-Api-Key");
+                    return;
+                }
+            }
+            await next();
+        });
+
         // Embedded index.html
         _app.MapGet("/", async ctx =>
         {
@@ -83,6 +106,30 @@ public class WebServerHost
             if (root.TryGetProperty("maxRetries", out var p7)) _pool.Router.MaxRetries = Math.Clamp(p7.GetInt32(), 1, 10);
             if (root.TryGetProperty("stickySeconds", out var p8)) _pool.Router.StickySeconds = Math.Clamp(p8.GetInt32(), 10, 3600);
             if (root.TryGetProperty("allowLan", out var p9)) _pool.Router.AllowLan = p9.GetBoolean();
+            if (root.TryGetProperty("webApiKey", out var p10)) _pool.Settings.WebApiKey = (p10.GetString() ?? "").Trim();
+            if (root.TryGetProperty("requireAuth", out var p11)) _pool.Router.RequireAuth = p11.GetBoolean();
+            if (root.TryGetProperty("authUsername", out var p12)) _pool.Router.AuthUsername = (p12.GetString() ?? "").Trim();
+            if (root.TryGetProperty("authPassword", out var p13)) _pool.Router.AuthPassword = p13.GetString() ?? "";
+            if (root.TryGetProperty("maxConcurrentConnections", out var p14)) _pool.Router.MaxConcurrentConnections = Math.Clamp(p14.GetInt32(), 0, 10000);
+            if (root.TryGetProperty("enableChaining", out var p15)) _pool.Router.EnableChaining = p15.GetBoolean();
+            if (root.TryGetProperty("chainProxyUri", out var p16)) _pool.Router.ChainProxyUri = (p16.GetString() ?? "").Trim();
+            if (root.TryGetProperty("fallbackToDirectOnEmpty", out var p17)) _pool.Router.FallbackToDirectOnEmpty = p17.GetBoolean();
+            if (root.TryGetProperty("blockedDomains", out var p18))
+            {
+                if (p18.ValueKind == JsonValueKind.String)
+                {
+                    _pool.Router.BlockedDomains = (p18.GetString() ?? "")
+                        .Split(new[] { ',', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .ToList();
+                }
+                else if (p18.ValueKind == JsonValueKind.Array)
+                {
+                    _pool.Router.BlockedDomains = p18.EnumerateArray()
+                        .Select(x => x.GetString()?.Trim() ?? "")
+                        .Where(x => !string.IsNullOrEmpty(x))
+                        .ToList();
+                }
+            }
 
             _pool.Save();
             return Results.Ok(new { Settings = _pool.Settings, Router = _pool.Router });

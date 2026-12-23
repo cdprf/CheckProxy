@@ -16,8 +16,12 @@ public class ProxyRouter
     private long _totalRequests;
     private long _successRequests;
     private long _failedRequests;
+    private long _blockedRequests;
     private long _activeConnections;
     private long _bytesTransferred;
+    private long _latencySumMs;
+    private long _latencyCount;
+    private readonly ConcurrentDictionary<string, long> _domainHits = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentQueue<RouterRequestLog> _recentLogs = new();
 
     public bool IsRunning { get; private set; }
@@ -28,19 +32,29 @@ public class ProxyRouter
         _pool = pool;
     }
 
-    public object GetStats() => new
+    public object GetStats()
     {
-        IsRunning,
-        HttpPort = _pool.Router.HttpPort,
-        SocksPort = _pool.Router.SocksPort,
-        Strategy = _pool.Router.Strategy.ToString(),
-        TotalRequests = Interlocked.Read(ref _totalRequests),
-        SuccessRequests = Interlocked.Read(ref _successRequests),
-        FailedRequests = Interlocked.Read(ref _failedRequests),
-        ActiveConnections = Interlocked.Read(ref _activeConnections),
-        BytesTransferred = Interlocked.Read(ref _bytesTransferred),
-        RecentLogs = _recentLogs.Reverse().Take(80).ToList()
-    };
+        long total = Interlocked.Read(ref _totalRequests);
+        long ok = Interlocked.Read(ref _successRequests);
+        long latCnt = Interlocked.Read(ref _latencyCount);
+        return new
+        {
+            IsRunning,
+            HttpPort = _pool.Router.HttpPort,
+            SocksPort = _pool.Router.SocksPort,
+            Strategy = _pool.Router.Strategy.ToString(),
+            TotalRequests = total,
+            SuccessRequests = ok,
+            FailedRequests = Interlocked.Read(ref _failedRequests),
+            BlockedRequests = Interlocked.Read(ref _blockedRequests),
+            SuccessRatePercent = total > 0 ? Math.Round(ok * 100.0 / total, 1) : 100.0,
+            AvgLatencyMs = latCnt > 0 ? (int)(Interlocked.Read(ref _latencySumMs) / latCnt) : 0,
+            ActiveConnections = Interlocked.Read(ref _activeConnections),
+            BytesTransferred = Interlocked.Read(ref _bytesTransferred),
+            TopDomains = _domainHits.OrderByDescending(kv => kv.Value).Take(8).Select(kv => new { Domain = kv.Key, Hits = kv.Value }).ToList(),
+            RecentLogs = _recentLogs.Reverse().Take(80).ToList()
+        };
+    }
 
     public void Start()
     {
@@ -107,6 +121,14 @@ public class ProxyRouter
                 client.SendTimeout = 30000;
                 var clientStream = client.GetStream();
 
+                if (_pool.Router.MaxConcurrentConnections > 0 &&
+                    Interlocked.Read(ref _activeConnections) > _pool.Router.MaxConcurrentConnections)
+                {
+                    await clientStream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 503 Service Unavailable\r\nContent-Length: 21\r\n\r\nMax connections limit"), ct);
+                    Interlocked.Increment(ref _failedRequests);
+                    return;
+                }
+
                 var headerBytes = await ReadHttpHeaderBytesAsync(clientStream, ct);
                 if (headerBytes.Length == 0) return;
 
@@ -140,7 +162,25 @@ public class ProxyRouter
 
                 targetDisplay = $"{targetHost}:{targetPort}";
                 var reqHeaders = ParseHeadersDict(lines);
-                var (reqCountry, reqSession, reqProto, reqTag) = ParseCommercialAuthUser(ExtractProxyAuthUsername(reqHeaders));
+                var (authUser, authPass) = ExtractProxyAuthCredentials(reqHeaders);
+                if (!ValidateRouterAuth(authUser, authPass))
+                {
+                    await clientStream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"CheckProxy\"\r\nContent-Length: 0\r\n\r\n"), ct);
+                    Interlocked.Increment(ref _failedRequests);
+                    LogRequest("HTTP", targetDisplay, "AUTH_FAIL", false, (int)sw.ElapsedMilliseconds, 0, "407 Auth Required");
+                    return;
+                }
+
+                if (IsDomainBlocked(targetHost))
+                {
+                    await clientStream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 403 Forbidden\r\nContent-Length: 14\r\n\r\nDomain blocked"), ct);
+                    Interlocked.Increment(ref _blockedRequests);
+                    LogRequest("HTTP", targetDisplay, "BLOCKED", false, (int)sw.ElapsedMilliseconds, 0, "Blocked domain");
+                    return;
+                }
+
+                _domainHits.AddOrUpdate(targetHost, 1, (_, c) => c + 1);
+                var (reqCountry, reqSession, reqProto, reqTag) = ParseCommercialAuthUser(authUser);
 
                 // Check Router-level Service Emulation for plain HTTP requests
                 if (!isConnect && _pool.Emulation.InterceptInRouter)
@@ -211,6 +251,22 @@ public class ProxyRouter
                     }
                 }
 
+                if (_pool.Router.FallbackToDirectOnEmpty)
+                {
+                    upstreamDisplay = "DIRECT_FALLBACK";
+                    using var directTcp = new TcpClient();
+                    await directTcp.ConnectAsync(targetHost, targetPort, ct);
+                    var directStream = directTcp.GetStream();
+                    if (isConnect)
+                        await clientStream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection Established\r\n\r\n"), ct);
+                    else
+                        await directStream.WriteAsync(headerBytes, ct);
+                    bytes = await RelayBiDirectionalAsync(clientStream, directStream, ct);
+                    Interlocked.Increment(ref _successRequests);
+                    LogRequest("HTTP", targetDisplay, upstreamDisplay, true, (int)sw.ElapsedMilliseconds, bytes, "");
+                    return;
+                }
+
                 await clientStream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"), ct);
                 Interlocked.Increment(ref _failedRequests);
                 LogRequest("HTTP", targetDisplay, upstreamDisplay, false, (int)sw.ElapsedMilliseconds, 0, "All upstream attempts failed");
@@ -250,8 +306,41 @@ public class ProxyRouter
                 var methods = new byte[nMethods];
                 if (nMethods > 0) await ReadExactAsync(stream, methods, ct);
 
-                // Reply: No authentication required (0x00)
-                await stream.WriteAsync(new byte[] { 0x05, 0x00 }, ct);
+                // Reply: Require Username/Password (0x02) if RequireAuth, else No auth (0x00)
+                if (_pool.Router.MaxConcurrentConnections > 0 &&
+                    Interlocked.Read(ref _activeConnections) > _pool.Router.MaxConcurrentConnections)
+                {
+                    await stream.WriteAsync(new byte[] { 0x05, 0xFF }, ct);
+                    Interlocked.Increment(ref _failedRequests);
+                    return;
+                }
+
+                if (_pool.Router.RequireAuth)
+                {
+                    await stream.WriteAsync(new byte[] { 0x05, 0x02 }, ct);
+                    var subVer = new byte[2];
+                    if (!await ReadExactAsync(stream, subVer, ct) || subVer[1] == 0) return;
+                    var uBytes = new byte[subVer[1]];
+                    if (!await ReadExactAsync(stream, uBytes, ct)) return;
+                    var pLen = new byte[1];
+                    if (!await ReadExactAsync(stream, pLen, ct)) return;
+                    var pBytes = new byte[pLen[0]];
+                    if (pLen[0] > 0 && !await ReadExactAsync(stream, pBytes, ct)) return;
+
+                    var sUser = Encoding.UTF8.GetString(uBytes);
+                    var sPass = Encoding.UTF8.GetString(pBytes);
+                    if (!ValidateRouterAuth(sUser, sPass))
+                    {
+                        await stream.WriteAsync(new byte[] { 0x01, 0x01 }, ct);
+                        Interlocked.Increment(ref _failedRequests);
+                        return;
+                    }
+                    await stream.WriteAsync(new byte[] { 0x01, 0x00 }, ct);
+                }
+                else
+                {
+                    await stream.WriteAsync(new byte[] { 0x05, 0x00 }, ct);
+                }
 
                 // Read SOCKS5 request header: VER(1) CMD(1) RSV(1) ATYP(1)
                 var reqHead = new byte[4];
@@ -288,6 +377,16 @@ public class ProxyRouter
                 await ReadExactAsync(stream, portBuf, ct);
                 int targetPort = (portBuf[0] << 8) | portBuf[1];
                 targetDisplay = $"{targetHost}:{targetPort}";
+
+                if (IsDomainBlocked(targetHost))
+                {
+                    await stream.WriteAsync(new byte[] { 0x05, 0x02, 0x00, 0x01, 0, 0, 0, 0, 0, 0 }, ct);
+                    Interlocked.Increment(ref _blockedRequests);
+                    LogRequest("SOCKS5", targetDisplay, "BLOCKED", false, (int)sw.ElapsedMilliseconds, 0, "Blocked domain");
+                    return;
+                }
+
+                _domainHits.AddOrUpdate(targetHost, 1, (_, c) => c + 1);
 
                 var tried = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 int maxAttempts = Math.Max(1, _pool.Router.MaxRetries);
@@ -345,7 +444,7 @@ public class ProxyRouter
         }
     }
 
-    private static async Task<TcpClient> ConnectThroughUpstreamAsync(
+    private async Task<TcpClient> ConnectThroughUpstreamAsync(
         ProxyEntry upstream,
         string targetHost,
         int targetPort,
@@ -359,7 +458,19 @@ public class ProxyRouter
 
         try
         {
-            await tcp.ConnectAsync(upstream.Host, upstream.Port, timeoutCts.Token);
+            ProxyEntry? hop1 = (_pool.Router.EnableChaining && !string.IsNullOrWhiteSpace(_pool.Router.ChainProxyUri))
+                ? ProxyFinder.ParseContent(_pool.Router.ChainProxyUri, ProxyProtocol.Socks5, "chain").FirstOrDefault()
+                : null;
+            if (hop1 != null && !hop1.Id.Equals(upstream.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                await tcp.ConnectAsync(hop1.Host, hop1.Port, timeoutCts.Token);
+                var hop1Stream = tcp.GetStream();
+                await HandshakeToNextHopAsync(hop1Stream, hop1, upstream.Host, upstream.Port, timeoutCts.Token);
+            }
+            else
+            {
+                await tcp.ConnectAsync(upstream.Host, upstream.Port, timeoutCts.Token);
+            }
             var stream = tcp.GetStream();
 
             if (upstream.Protocol == ProxyProtocol.Socks5)
@@ -546,9 +657,61 @@ public class ProxyRouter
         return "";
     }
 
-    private static string? ExtractProxyAuthUsername(Dictionary<string, string> headers)
+    private bool ValidateRouterAuth(string? username, string? password)
     {
-        if (!headers.TryGetValue("Proxy-Authorization", out var auth)) return null;
+        if (!_pool.Router.RequireAuth) return true;
+        if (string.IsNullOrEmpty(password) && !string.IsNullOrEmpty(_pool.Router.AuthPassword)) return false;
+        if (!string.Equals(password ?? "", _pool.Router.AuthPassword ?? "", StringComparison.Ordinal)) return false;
+        if (string.IsNullOrWhiteSpace(_pool.Router.AuthUsername)) return true;
+        var u = username ?? "";
+        return u.Equals(_pool.Router.AuthUsername, StringComparison.OrdinalIgnoreCase) ||
+               u.StartsWith(_pool.Router.AuthUsername + "-", StringComparison.OrdinalIgnoreCase) ||
+               u.StartsWith(_pool.Router.AuthUsername + "_", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool IsDomainBlocked(string host)
+    {
+        if (_pool.Router.BlockedDomains.Count == 0 || string.IsNullOrWhiteSpace(host)) return false;
+        foreach (var pat in _pool.Router.BlockedDomains)
+        {
+            if (string.IsNullOrWhiteSpace(pat)) continue;
+            var regex = "^" + System.Text.RegularExpressions.Regex.Escape(pat.Trim()).Replace("\\*", ".*").Replace("\\?", ".") + "$";
+            if (System.Text.RegularExpressions.Regex.IsMatch(host, regex, System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+                return true;
+        }
+        return false;
+    }
+
+    private static async Task HandshakeToNextHopAsync(NetworkStream stream, ProxyEntry hop1, string nextHost, int nextPort, CancellationToken ct)
+    {
+        if (hop1.Protocol == ProxyProtocol.Socks5)
+        {
+            await Socks5HandshakeAndConnectAsync(stream, hop1, nextHost, nextPort, ct);
+            return;
+        }
+        if (hop1.Protocol == ProxyProtocol.Socks4)
+        {
+            await Socks4ConnectAsync(stream, nextHost, nextPort, ct);
+            return;
+        }
+        var sb = new StringBuilder();
+        sb.Append($"CONNECT {nextHost}:{nextPort} HTTP/1.1\r\nHost: {nextHost}:{nextPort}\r\n");
+        if (!string.IsNullOrWhiteSpace(hop1.Username))
+        {
+            var creds = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{hop1.Username}:{hop1.Password ?? ""}"));
+            sb.Append($"Proxy-Authorization: Basic {creds}\r\n");
+        }
+        sb.Append("Proxy-Connection: keep-alive\r\n\r\n");
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(sb.ToString()), ct);
+        var respBytes = await ReadHttpHeaderBytesAsync(stream, ct);
+        var respText = Encoding.ASCII.GetString(respBytes);
+        if (!respText.Contains("200", StringComparison.Ordinal))
+            throw new IOException("Chain hop1 rejected CONNECT: " + respText.Split('\r')[0]);
+    }
+
+    private static (string? Username, string? Password) ExtractProxyAuthCredentials(Dictionary<string, string> headers)
+    {
+        if (!headers.TryGetValue("Proxy-Authorization", out var auth)) return (null, null);
         var parts = auth.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length == 2 && parts[0].Equals("Basic", StringComparison.OrdinalIgnoreCase))
         {
@@ -556,11 +719,11 @@ public class ProxyRouter
             {
                 var decoded = Encoding.UTF8.GetString(Convert.FromBase64String(parts[1]));
                 var colon = decoded.IndexOf(':');
-                return colon >= 0 ? decoded[..colon] : decoded;
+                return colon >= 0 ? (decoded[..colon], decoded[(colon + 1)..]) : (decoded, "");
             }
             catch { }
         }
-        return null;
+        return (null, null);
     }
 
     private static (string? CountryCode, string? SessionId, ProxyProtocol? Protocol, string? Tag) ParseCommercialAuthUser(string? username)
@@ -619,6 +782,11 @@ public class ProxyRouter
 
     private void LogRequest(string proto, string target, string upstream, bool ok, int ms, long bytes, string err)
     {
+        if (ok && ms > 0)
+        {
+            Interlocked.Add(ref _latencySumMs, ms);
+            Interlocked.Increment(ref _latencyCount);
+        }
         var entry = new RouterRequestLog
         {
             TimestampUtc = DateTime.UtcNow,

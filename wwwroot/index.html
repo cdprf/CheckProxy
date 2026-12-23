@@ -206,6 +206,13 @@
       </div>
     </div>
 
+    <div class="card" style="margin-bottom:14px;display:flex;gap:18px;flex-wrap:wrap;align-items:center;font-size:12.5px">
+      <span>Success Rate: <b id="rSuccRate" style="color:var(--green)">100%</b></span>
+      <span>Avg Latency: <b id="rAvgLat">0 ms</b></span>
+      <span>Blocked: <b id="rBlocked" style="color:var(--amber)">0</b></span>
+      <span>Top Domains: <span id="rTopDomains" style="color:var(--muted)">-</span></span>
+    </div>
+
     <table>
       <thead><tr><th>Time</th><th>Client</th><th>Target</th><th>Upstream</th><th>Status</th><th>Latency</th><th>Bytes</th></tr></thead>
       <tbody id="logRows"></tbody>
@@ -265,9 +272,18 @@
         <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Dead Retention (hours, 0=keep)</div><input id="sDeadRet" type="number" style="width:100%"/></div>
         <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Router Max Retries</div><input id="sRetries" type="number" style="width:100%"/></div>
         <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Sticky Session TTL (sec)</div><input id="sSticky" type="number" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Max Concurrent Conns (0=unlim)</div><input id="sMaxConns" type="number" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Web API Key (optional)</div><input id="sApiKey" placeholder="Leave blank for open" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Router Auth Username</div><input id="sAuthUser" placeholder="Optional" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Router Auth Password</div><input id="sAuthPass" type="password" placeholder="Optional" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Double-Hop Chain Proxy URI</div><input id="sChainUri" placeholder="socks5://127.0.0.1:9050" style="width:100%"/></div>
+        <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Blocked Domains (comma sep)</div><input id="sBlocked" placeholder="*.doubleclick.net" style="width:100%"/></div>
       </div>
-      <div style="margin-bottom:14px;font-size:13px">
-        <label><input type="checkbox" id="sAllowLan"/> Allow LAN Connections to Router / Web UI (takes effect on restart)</label>
+      <div style="margin-bottom:14px;font-size:13px;display:flex;gap:16px;flex-wrap:wrap">
+        <label><input type="checkbox" id="sAllowLan"/> Allow LAN</label>
+        <label><input type="checkbox" id="sReqAuth"/> Require Router Auth</label>
+        <label><input type="checkbox" id="sChainOn"/> Enable Double-Hop Chaining</label>
+        <label><input type="checkbox" id="sDirectFb"/> Fallback to DIRECT if pool fails</label>
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
         <button class="btn primary" onclick="saveSettings()">Save All Settings</button>
@@ -445,10 +461,19 @@ async function loadSettings() {
   document.getElementById('sQuarantine').value = s.settings.quarantineAfterFails;
   document.getElementById('sQRecover').value = s.settings.quarantineRecoverMinutes || 30;
   document.getElementById('sDeadRet').value = s.settings.deadRetentionHours ?? 24;
+  document.getElementById('sApiKey').value = s.settings.webApiKey || '';
   if (r && r.config) {
     document.getElementById('sRetries').value = r.config.maxRetries;
     document.getElementById('sSticky').value = r.config.stickySeconds;
+    document.getElementById('sMaxConns').value = r.config.maxConcurrentConnections || 0;
+    document.getElementById('sAuthUser').value = r.config.authUsername || '';
+    document.getElementById('sAuthPass').value = r.config.authPassword || '';
+    document.getElementById('sChainUri').value = r.config.chainProxyUri || '';
+    document.getElementById('sBlocked').value = (r.config.blockedDomains || []).join(', ');
     document.getElementById('sAllowLan').checked = !!r.config.allowLan;
+    document.getElementById('sReqAuth').checked = !!r.config.requireAuth;
+    document.getElementById('sChainOn').checked = !!r.config.enableChaining;
+    document.getElementById('sDirectFb').checked = !!r.config.fallbackToDirectOnEmpty;
   }
 }
 async function saveSettings() {
@@ -461,9 +486,18 @@ async function saveSettings() {
     quarantineAfterFails: +document.getElementById('sQuarantine').value,
     quarantineRecoverMinutes: +document.getElementById('sQRecover').value,
     deadRetentionHours: +document.getElementById('sDeadRet').value,
+    webApiKey: document.getElementById('sApiKey').value,
     maxRetries: +document.getElementById('sRetries').value,
     stickySeconds: +document.getElementById('sSticky').value,
-    allowLan: document.getElementById('sAllowLan').checked
+    maxConcurrentConnections: +document.getElementById('sMaxConns').value,
+    authUsername: document.getElementById('sAuthUser').value,
+    authPassword: document.getElementById('sAuthPass').value,
+    chainProxyUri: document.getElementById('sChainUri').value,
+    blockedDomains: document.getElementById('sBlocked').value,
+    allowLan: document.getElementById('sAllowLan').checked,
+    requireAuth: document.getElementById('sReqAuth').checked,
+    enableChaining: document.getElementById('sChainOn').checked,
+    fallbackToDirectOnEmpty: document.getElementById('sDirectFb').checked
   }) });
   refreshSummary();
 }
@@ -511,6 +545,10 @@ async function loadRouter() {
   const r = await api('/api/router');
   if (!r) return;
   document.getElementById('rStrategy').value = r.config.strategy;
+  document.getElementById('rSuccRate').textContent = (r.stats.successRatePercent ?? 100) + '%';
+  document.getElementById('rAvgLat').textContent = (r.stats.avgLatencyMs ?? 0) + ' ms';
+  document.getElementById('rBlocked').textContent = r.stats.blockedRequests ?? 0;
+  document.getElementById('rTopDomains').innerHTML = (r.stats.topDomains || []).map(d => `<code>${d.domain}</code> (${d.hits})`).join(', ') || '-';
   document.getElementById('rulesList').innerHTML = (r.config.rules || []).map(ru =>
     `<div><code>${ru.domainPattern}</code> → ${ru.direct ? 'DIRECT' : (ru.countryCode || 'ANY')} <button class="btn red" style="padding:2px 6px" onclick="delRule('${ru.id}')">✕</button></div>`
   ).join('') || 'No custom rules.';

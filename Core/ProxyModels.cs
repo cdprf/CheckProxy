@@ -135,6 +135,14 @@ public class RouterConfig
     public RotationStrategy Strategy { get; set; } = RotationStrategy.BestScore;
     public int StickySeconds { get; set; } = 120;
     public int MaxRetries { get; set; } = 3;
+    public bool RequireAuth { get; set; } = false;
+    public string AuthUsername { get; set; } = string.Empty;
+    public string AuthPassword { get; set; } = string.Empty;
+    public int MaxConcurrentConnections { get; set; } = 0;
+    public bool EnableChaining { get; set; } = false;
+    public string ChainProxyUri { get; set; } = string.Empty;
+    public bool FallbackToDirectOnEmpty { get; set; } = false;
+    public List<string> BlockedDomains { get; set; } = new();
     public List<RoutingRule> Rules { get; set; } = new();
 }
 
@@ -159,5 +167,6 @@ public class PoolSettings
     public int QuarantineAfterFails { get; set; } = 3;
     public int QuarantineRecoverMinutes { get; set; } = 30;
     public int DeadRetentionHours { get; set; } = 24;
+    public string WebApiKey { get; set; } = string.Empty;
     public string TestUrl { get; set; } = "http://httpbin.org/headers";
 }
