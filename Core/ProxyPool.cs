@@ -50,6 +50,12 @@ public class ProxyPool
                     foreach (var p in state.Proxies)
                         _proxies[p.Id] = p;
                     Sources = state.Sources.Count > 0 ? state.Sources : ProxyFinder.GetDefaultSources();
+                    // Merge any newly added default sources into existing config
+                    foreach (var def in ProxyFinder.GetDefaultSources())
+                    {
+                        if (!Sources.Any(s => s.Url.Equals(def.Url, StringComparison.OrdinalIgnoreCase)))
+                            Sources.Add(def);
+                    }
                     Router = state.Router ?? new RouterConfig();
                     Settings = state.Settings ?? new PoolSettings();
                     Emulation = state.Emulation ?? new EmulationConfig();

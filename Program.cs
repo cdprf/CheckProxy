@@ -256,30 +256,8 @@ public static class Program
             }
         }, cts.Token);
 
-        // Background Auto-Finder Scheduler
-        _ = Task.Run(async () =>
-        {
-            while (!cts.Token.IsCancellationRequested)
-            {
-                int mins = pool.Settings.AutoFindIntervalMinutes;
-                if (mins <= 0) mins = 30;
-                try
-                {
-                    await Task.Delay(TimeSpan.FromMinutes(mins), cts.Token);
-                    if (pool.Settings.AutoFindIntervalMinutes <= 0) continue;
-                    var found = await ProxyFinder.FetchFromSourcesAsync(pool.Sources, cts.Token);
-                    int added = pool.UpsertRange(found);
-                    if (added > 0)
-                    {
-                        var toCheck = pool.GetAll().Where(p => p.LastCheckedUtc == null).Take(300).ToList();
-                        var res = await checker.CheckBatchAsync(toCheck, pool.Settings.CheckConcurrency, pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
-                        pool.UpsertRange(res, preserveStats: false);
-                    }
-                }
-                catch (OperationCanceledException) { break; }
-                catch { }
-            }
-        }, cts.Token);
+        // Continuous Background Auto-Finder & Pool Expander (runs immediately at startup + every N minutes)
+        _ = StartContinuousPoolExpanderAsync(pool, checker, cts.Token);
 
         try { await Task.Delay(Timeout.Infinite, cts.Token); }
         catch (OperationCanceledException) { }
@@ -303,6 +281,7 @@ public static class Program
         using var cts = new CancellationTokenSource();
         router.Start();
         await web.StartAsync(webPort, allowLan, cts.Token);
+        _ = StartContinuousPoolExpanderAsync(pool, checker, cts.Token);
 
         string lastAction = "Ready. Keys: [F] Find  [C] Check Unchecked  [K] Clean Dead  [R] Toggle Router  [Q] Quit";
 
@@ -397,5 +376,47 @@ public static class Program
         }
 
         AnsiConsole.Write(table);
+    }
+
+    private static async Task StartContinuousPoolExpanderAsync(ProxyPool pool, ProxyCheckerService checker, CancellationToken ct)
+    {
+        bool firstRun = true;
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                if (!firstRun)
+                {
+                    int mins = pool.Settings.AutoFindIntervalMinutes;
+                    if (mins <= 0) mins = 5;
+                    await Task.Delay(TimeSpan.FromMinutes(mins), ct);
+                }
+                firstRun = false;
+
+                if (pool.Settings.AutoFindIntervalMinutes <= 0)
+                    continue;
+
+                var found = await ProxyFinder.FetchFromSourcesAsync(pool.Sources, ct);
+                pool.UpsertRange(found);
+
+                // Continuously verify unchecked proxies in batches of 400 so the alive pool keeps growing
+                while (!ct.IsCancellationRequested)
+                {
+                    var batch = pool.GetAll().Where(p => p.LastCheckedUtc == null).Take(400).ToList();
+                    if (batch.Count == 0) break;
+
+                    var res = await checker.CheckBatchAsync(
+                        batch,
+                        pool.Settings.CheckConcurrency,
+                        pool.Settings.CheckTimeoutMs,
+                        pool.Settings.TestUrl,
+                        null,
+                        ct);
+                    pool.UpsertRange(res, preserveStats: false);
+                }
+            }
+            catch (OperationCanceledException) { break; }
+            catch { }
+        }
     }
 }

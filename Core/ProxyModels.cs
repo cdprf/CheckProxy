@@ -134,9 +134,9 @@ public class RouterRequestLog
 
 public class PoolSettings
 {
-    public int CheckConcurrency { get; set; } = 60;
-    public int CheckTimeoutMs { get; set; } = 5000;
-    public int AutoFindIntervalMinutes { get; set; } = 30;
+    public int CheckConcurrency { get; set; } = 80;
+    public int CheckTimeoutMs { get; set; } = 4500;
+    public int AutoFindIntervalMinutes { get; set; } = 5;
     public int HealthCheckIntervalMinutes { get; set; } = 10;
     public int QuarantineAfterFails { get; set; } = 3;
     public string TestUrl { get; set; } = "http://httpbin.org/headers";

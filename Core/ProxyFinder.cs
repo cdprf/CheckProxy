@@ -21,41 +21,22 @@ public static class ProxyFinder
 
     public static List<ProxySourceConfig> GetDefaultSources() => new()
     {
-        new ProxySourceConfig
-        {
-            Name = "TheSpeedX HTTP",
-            Url = "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt",
-            DefaultProtocol = ProxyProtocol.Http,
-            Enabled = true
-        },
-        new ProxySourceConfig
-        {
-            Name = "TheSpeedX SOCKS5",
-            Url = "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/socks5.txt",
-            DefaultProtocol = ProxyProtocol.Socks5,
-            Enabled = true
-        },
-        new ProxySourceConfig
-        {
-            Name = "TheSpeedX SOCKS4",
-            Url = "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/socks4.txt",
-            DefaultProtocol = ProxyProtocol.Socks4,
-            Enabled = true
-        },
-        new ProxySourceConfig
-        {
-            Name = "Monosans HTTP",
-            Url = "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt",
-            DefaultProtocol = ProxyProtocol.Http,
-            Enabled = true
-        },
-        new ProxySourceConfig
-        {
-            Name = "Monosans SOCKS5",
-            Url = "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks5.txt",
-            DefaultProtocol = ProxyProtocol.Socks5,
-            Enabled = true
-        }
+        new ProxySourceConfig { Name = "TheSpeedX HTTP", Url = "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt", DefaultProtocol = ProxyProtocol.Http, Enabled = true },
+        new ProxySourceConfig { Name = "TheSpeedX SOCKS5", Url = "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/socks5.txt", DefaultProtocol = ProxyProtocol.Socks5, Enabled = true },
+        new ProxySourceConfig { Name = "TheSpeedX SOCKS4", Url = "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/socks4.txt", DefaultProtocol = ProxyProtocol.Socks4, Enabled = true },
+        new ProxySourceConfig { Name = "Monosans HTTP", Url = "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt", DefaultProtocol = ProxyProtocol.Http, Enabled = true },
+        new ProxySourceConfig { Name = "Monosans SOCKS5", Url = "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks5.txt", DefaultProtocol = ProxyProtocol.Socks5, Enabled = true },
+        new ProxySourceConfig { Name = "Monosans SOCKS4", Url = "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks4.txt", DefaultProtocol = ProxyProtocol.Socks4, Enabled = true },
+        new ProxySourceConfig { Name = "Proxifly HTTP", Url = "https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/protocols/http/data.txt", DefaultProtocol = ProxyProtocol.Http, Enabled = true },
+        new ProxySourceConfig { Name = "Proxifly SOCKS5", Url = "https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/protocols/socks5/data.txt", DefaultProtocol = ProxyProtocol.Socks5, Enabled = true },
+        new ProxySourceConfig { Name = "Proxifly SOCKS4", Url = "https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/protocols/socks4/data.txt", DefaultProtocol = ProxyProtocol.Socks4, Enabled = true },
+        new ProxySourceConfig { Name = "ProxyScrape HTTP", Url = "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=10000&country=all&ssl=all&anonymity=all", DefaultProtocol = ProxyProtocol.Http, Enabled = true },
+        new ProxySourceConfig { Name = "ProxyScrape SOCKS5", Url = "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=socks5&timeout=10000&country=all", DefaultProtocol = ProxyProtocol.Socks5, Enabled = true },
+        new ProxySourceConfig { Name = "ProxyScrape SOCKS4", Url = "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=socks4&timeout=10000&country=all", DefaultProtocol = ProxyProtocol.Socks4, Enabled = true },
+        new ProxySourceConfig { Name = "Vakhov HTTP", Url = "https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/http.txt", DefaultProtocol = ProxyProtocol.Http, Enabled = true },
+        new ProxySourceConfig { Name = "Vakhov SOCKS5", Url = "https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/socks5.txt", DefaultProtocol = ProxyProtocol.Socks5, Enabled = true },
+        new ProxySourceConfig { Name = "Hookzof SOCKS5", Url = "https://raw.githubusercontent.com/hookzof/socks5_list/master/proxy.txt", DefaultProtocol = ProxyProtocol.Socks5, Enabled = true },
+        new ProxySourceConfig { Name = "Sunny9577 HTTP", Url = "https://sunny9577.github.io/proxy-scraper/generated/http_proxies.txt", DefaultProtocol = ProxyProtocol.Http, Enabled = true }
     };
 
     public static List<ProxyEntry> ParseText(string content, ProxyProtocol defaultProtocol, string sourceName)
