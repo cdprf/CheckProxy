@@ -420,18 +420,18 @@ public static class Program
             catch { }
         }
 
-        // Background health monitor
+        // 1) Working Pool Monitor: re-checks Working proxies every WorkingCheckIntervalMinutes (default 5 min)
         _ = Task.Run(async () =>
         {
             while (!cts.Token.IsCancellationRequested)
             {
                 try
                 {
-                    await Task.Delay(TimeSpan.FromMinutes(Math.Max(2, pool.Settings.HealthCheckIntervalMinutes)), cts.Token);
-                    var alive = pool.GetAlive().Take(50).ToList();
-                    if (alive.Count > 0)
+                    await Task.Delay(TimeSpan.FromMinutes(Math.Max(1, pool.Settings.WorkingCheckIntervalMinutes)), cts.Token);
+                    var working = pool.GetWorking().ToList();
+                    if (working.Count > 0)
                     {
-                        var res = await checker.CheckBatchAsync(alive, 20, pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
+                        var res = await checker.CheckBatchAsync(working, Math.Min(30, pool.Settings.CheckConcurrency), pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
                         pool.UpsertRange(res, preserveStats: false);
                     }
 
@@ -445,6 +445,27 @@ public static class Program
 
                     // Smart auto-cleanup of expired dead proxies
                     pool.PruneExpiredDead();
+                }
+                catch (OperationCanceledException) { break; }
+                catch { }
+            }
+        }, cts.Token);
+
+        // 2) Discovered IPs Monitor: re-tests Discovered proxies every DiscoveredCheckIntervalMinutes (default 120 min = 2 hours)
+        //    Working ones promote to Working; 5 consecutive fails move to Trash.
+        _ = Task.Run(async () =>
+        {
+            while (!cts.Token.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(TimeSpan.FromMinutes(Math.Max(5, pool.Settings.DiscoveredCheckIntervalMinutes)), cts.Token);
+                    var discovered = pool.GetDiscovered().Take(600).ToList();
+                    if (discovered.Count > 0)
+                    {
+                        var res = await checker.CheckBatchAsync(discovered, pool.Settings.CheckConcurrency, pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
+                        pool.UpsertRange(res, preserveStats: false);
+                    }
                 }
                 catch (OperationCanceledException) { break; }
                 catch { }

@@ -491,15 +491,27 @@
 
     <main>
       <div class="stats">
-        <div class="stat"><div class="label">Total Pool</div><div class="val" id="stTotal">0</div></div>
-        <div class="stat mint"><div class="label">Alive Proxies</div><div class="val" style="color:var(--mint)" id="stAlive">0</div></div>
+        <div class="stat mint"><div class="label">Working Pool (5m)</div><div class="val" style="color:var(--mint)" id="stAlive">0</div></div>
+        <div class="stat"><div class="label">Discovered IPs (2h)</div><div class="val" style="color:var(--cyan)" id="stDiscovered">0</div></div>
+        <div class="stat amber"><div class="label">Trash Bin (5+ Fails)</div><div class="val" style="color:var(--amber)" id="stTrash">0</div></div>
         <div class="stat"><div class="label">Avg Latency</div><div class="val" style="color:var(--cyan)" id="stLatency">0 ms</div></div>
-        <div class="stat amber"><div class="label">Active Connections</div><div class="val" id="stActive">0</div></div>
+        <div class="stat"><div class="label">Active / Total</div><div class="val"><span id="stActive">0</span> / <span id="stTotal">0</span></div></div>
         <div class="stat"><div class="label">Routed OK / Fail</div><div class="val" id="stRouted">0 / 0</div></div>
       </div>
 
       <!-- TAB: POOL -->
       <section id="tab-pool">
+        <div class="toolbar" style="margin-bottom:10px">
+          <button class="btn green" id="tier-working" onclick="setTier('working', this)">Working Pool</button>
+          <button class="btn" id="tier-discovered" onclick="setTier('discovered', this)">Discovered IPs</button>
+          <button class="btn" id="tier-trash" onclick="setTier('trash', this)">Trash Bin</button>
+          <button class="btn" id="tier-all" onclick="setTier('all', this)">All Entries</button>
+          <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn primary" onclick="checkTier('working')">Test Working</button>
+            <button class="btn" onclick="checkTier('discovered')">Test Discovered</button>
+            <button class="btn red" onclick="emptyTrash()">Empty Trash</button>
+          </span>
+        </div>
         <div class="toolbar">
           <input id="fSearch" placeholder="Search IP, ASN, source..." oninput="loadProxies()" style="min-width:210px"/>
           <select id="fProto" onchange="loadProxies()">
@@ -702,6 +714,9 @@
             <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Check Concurrency</div><input id="sConc" type="number" style="width:100%"/></div>
             <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Check Timeout (ms)</div><input id="sTimeout" type="number" style="width:100%"/></div>
             <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Auto-Find Interval (min, 0=off)</div><input id="sAutoFind" type="number" style="width:100%"/></div>
+            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Working Pool Check (min, def 5)</div><input id="sWorkInt" type="number" style="width:100%"/></div>
+            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Discovered Pool Check (min, def 120)</div><input id="sDiscInt" type="number" style="width:100%"/></div>
+            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Trash After Fails (def 5)</div><input id="sTrashFails" type="number" style="width:100%"/></div>
             <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Health Check Interval (min)</div><input id="sHealth" type="number" style="width:100%"/></div>
             <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Quarantine After Fails</div><input id="sQuarantine" type="number" style="width:100%"/></div>
             <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Quarantine Recovery (min)</div><input id="sQRecover" type="number" style="width:100%"/></div>
@@ -764,7 +779,9 @@ async function refreshSummary() {
   const s = await api('/api/summary');
   if (!s) return;
   document.getElementById('stTotal').textContent = s.total;
-  document.getElementById('stAlive').textContent = s.alive;
+  document.getElementById('stAlive').textContent = s.working ?? s.alive;
+  document.getElementById('stDiscovered').textContent = s.discovered ?? 0;
+  document.getElementById('stTrash').textContent = s.trash ?? 0;
   document.getElementById('stLatency').textContent = s.avgLatencyMs + ' ms';
   document.getElementById('stActive').textContent = s.router.activeConnections;
   document.getElementById('stRouted').textContent = `${s.router.successRequests} / ${s.router.failedRequests}`;
@@ -790,27 +807,41 @@ async function refreshSummary() {
   }
 }
 
+let currentTier = 'working';
+function setTier(tier, btn) {
+  currentTier = tier;
+  ['tier-working','tier-discovered','tier-trash','tier-all'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.className = 'btn';
+  });
+  if (btn) btn.className = tier === 'working' ? 'btn green' : (tier === 'trash' ? 'btn red' : 'btn primary');
+  loadProxies();
+}
+async function checkTier(tier) { await api('/api/proxies/check-tier?tier=' + tier, { method:'POST' }); refreshSummary(); }
+async function emptyTrash() { const r = await api('/api/proxies/empty-trash', { method:'POST' }); if (r) alert(`Emptied ${r.removed} trashed proxies.`); loadProxies(); refreshSummary(); }
+async function restoreTrash(id) { await api('/api/proxies/restore-trash?id=' + encodeURIComponent(id), { method:'POST' }); loadProxies(); refreshSummary(); }
+
 async function loadProxies() {
   const q = encodeURIComponent(document.getElementById('fSearch').value || '');
   const proto = encodeURIComponent(document.getElementById('fProto').value || '');
   const country = encodeURIComponent(document.getElementById('fCountry').value || '');
   const tag = encodeURIComponent(document.getElementById('fTag').value || '');
   const alive = document.getElementById('fAlive').checked;
-  const rows = await api(`/api/proxies?q=${q}&proto=${proto}&country=${country}&tag=${tag}&aliveOnly=${alive}`);
+  const rows = await api(`/api/proxies?tier=${currentTier}&q=${q}&proto=${proto}&country=${country}&tag=${tag}&aliveOnly=${alive}`);
   if (!rows) return;
   const tbody = document.getElementById('poolRows');
   tbody.innerHTML = rows.map(p => `
     <tr>
       <td><code>${p.address}</code> ${p.pinned ? '<span class="pill proto">PIN</span>' : ''}</td>
       <td><span class="pill proto">${p.protocol}</span></td>
-      <td><span class="pill ${p.isAlive ? 'alive' : 'dead'}">${p.isAlive ? 'Alive' : (p.isQuarantined ? 'Quarantined' : 'Dead')}</span></td>
+      <td><span class="pill ${p.tier === 'Working' ? 'alive' : 'dead'}">${p.tier || (p.isAlive ? 'Working' : 'Discovered')}</span> ${p.consecutiveFails > 0 ? `<span class="mono" style="font-size:10.5px;color:var(--muted)">(${p.consecutiveFails}f)</span>` : ''}</td>
       <td class="mono">${p.latencyMs} ms ${p.bandwidthKbps > 0 ? `<br><span style="color:var(--cyan);font-size:11px">${p.bandwidthKbps} KB/s</span>` : ''}</td>
       <td class="mono"><b>${p.score}</b></td>
       <td>${p.anonymity} ${(p.tags || []).map(t => `<span class="pill proto" style="cursor:pointer" title="Click to remove tag" onclick="removeTag('${p.id}','${t}')">${t} ×</span>`).join(' ')} <button class="btn" style="padding:1px 6px;font-size:10px" onclick="addTag('${p.id}')">+tag</button></td>
       <td>${p.countryCode || ''} ${p.country || ''} <span style="color:var(--muted)">${p.asn || ''}</span></td>
       <td>${p.source}</td>
       <td style="white-space:nowrap">
-        <button class="btn" onclick="checkOne('${p.id}')">Test</button>
+        ${p.tier === 'Trash' ? `<button class="btn green" onclick="restoreTrash('${p.id}')">Restore</button>` : `<button class="btn" onclick="checkOne('${p.id}')">Test</button>`}
         <button class="btn" onclick="benchmarkOne('${p.id}')" title="Speed & WAF">WAF</button>
         <button class="btn" onclick="navigator.clipboard.writeText('${p.uriString}')">Copy</button>
         <button class="btn" onclick="pinOne('${p.id}')">Pin</button>
@@ -898,6 +929,9 @@ async function loadSettings() {
   document.getElementById('sConc').value = s.settings.checkConcurrency;
   document.getElementById('sTimeout').value = s.settings.checkTimeoutMs;
   document.getElementById('sAutoFind').value = s.settings.autoFindIntervalMinutes;
+  document.getElementById('sWorkInt').value = s.settings.workingCheckIntervalMinutes ?? 5;
+  document.getElementById('sDiscInt').value = s.settings.discoveredCheckIntervalMinutes ?? 120;
+  document.getElementById('sTrashFails').value = s.settings.trashAfterFails ?? 5;
   document.getElementById('sHealth').value = s.settings.healthCheckIntervalMinutes;
   document.getElementById('sQuarantine').value = s.settings.quarantineAfterFails;
   document.getElementById('sQRecover').value = s.settings.quarantineRecoverMinutes || 30;
@@ -926,6 +960,9 @@ async function saveSettings() {
     checkConcurrency: +document.getElementById('sConc').value,
     checkTimeoutMs: +document.getElementById('sTimeout').value,
     autoFindIntervalMinutes: +document.getElementById('sAutoFind').value,
+    workingCheckIntervalMinutes: +document.getElementById('sWorkInt').value,
+    discoveredCheckIntervalMinutes: +document.getElementById('sDiscInt').value,
+    trashAfterFails: +document.getElementById('sTrashFails').value,
     healthCheckIntervalMinutes: +document.getElementById('sHealth').value,
     quarantineAfterFails: +document.getElementById('sQuarantine').value,
     quarantineRecoverMinutes: +document.getElementById('sQRecover').value,

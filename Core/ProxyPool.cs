@@ -60,6 +60,8 @@ public class ProxyPool
                     Router = state.Router ?? new RouterConfig();
                     Settings = state.Settings ?? new PoolSettings();
                     Emulation = state.Emulation ?? new EmulationConfig();
+                    foreach (var p in _proxies.Values)
+                        ApplyTierRules(p);
                     return;
                 }
             }
@@ -119,12 +121,47 @@ public class ProxyPool
 
     public IReadOnlyCollection<ProxyEntry> GetAll() => _proxies.Values.ToList();
 
-    public IReadOnlyList<ProxyEntry> GetAlive() =>
-        _proxies.Values.Where(p => p.IsAlive && !p.IsQuarantined)
+    public IReadOnlyList<ProxyEntry> GetWorking() =>
+        _proxies.Values.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined)
             .OrderByDescending(p => p.Pinned)
             .ThenByDescending(p => p.Score)
             .ThenBy(p => p.LatencyMs)
             .ToList();
+
+    public IReadOnlyList<ProxyEntry> GetAlive() => GetWorking();
+
+    public IReadOnlyList<ProxyEntry> GetDiscovered() =>
+        _proxies.Values.Where(p => p.Tier == PoolTier.Discovered)
+            .OrderBy(p => p.ConsecutiveFails)
+            .ThenByDescending(p => p.AddedUtc)
+            .ToList();
+
+    public IReadOnlyList<ProxyEntry> GetTrash() =>
+        _proxies.Values.Where(p => p.Tier == PoolTier.Trash)
+            .OrderByDescending(p => p.TrashedAtUtc ?? p.LastCheckedUtc)
+            .ToList();
+
+    private void ApplyTierRules(ProxyEntry p)
+    {
+        if (p.IsAlive && !p.IsQuarantined)
+        {
+            p.Tier = PoolTier.Working;
+            p.TrashedAtUtc = null;
+            return;
+        }
+
+        int trashThreshold = Math.Max(1, Settings.TrashAfterFails);
+        if (!p.Pinned && !p.IsAlive && p.ConsecutiveFails >= trashThreshold)
+        {
+            if (p.Tier != PoolTier.Trash)
+                p.TrashedAtUtc = DateTime.UtcNow;
+            p.Tier = PoolTier.Trash;
+            return;
+        }
+
+        if (p.Tier == PoolTier.Working && (!p.IsAlive || p.IsQuarantined))
+            p.Tier = PoolTier.Discovered;
+    }
 
     public int UpsertRange(IEnumerable<ProxyEntry> entries, bool preserveStats = true)
     {
@@ -143,10 +180,12 @@ public class ProxyPool
                         if (!e.Tags.Any(x => x.Equals(t, StringComparison.OrdinalIgnoreCase)))
                             e.Tags.Add(t);
                 }
+                ApplyTierRules(e);
                 _proxies[e.Id] = e;
             }
             else
             {
+                ApplyTierRules(e);
                 _proxies[e.Id] = e;
                 added++;
             }
@@ -270,9 +309,39 @@ public class ProxyPool
             }
         }
         p.LastCheckedUtc = DateTime.UtcNow;
+        ApplyTierRules(p);
         p.RecalculateScore();
         ScheduleSave();
         PoolChanged?.Invoke();
+    }
+
+    public int EmptyTrash()
+    {
+        var ids = _proxies.Values.Where(p => p.Tier == PoolTier.Trash && !p.Pinned).Select(p => p.Id).ToList();
+        int count = 0;
+        foreach (var id in ids)
+        {
+            if (_proxies.TryRemove(id, out _)) count++;
+        }
+        if (count > 0)
+        {
+            Save();
+            PoolChanged?.Invoke();
+        }
+        return count;
+    }
+
+    public bool RestoreFromTrash(string id)
+    {
+        if (!_proxies.TryGetValue(id, out var p)) return false;
+        p.Tier = PoolTier.Discovered;
+        p.ConsecutiveFails = 0;
+        p.IsQuarantined = false;
+        p.QuarantinedAtUtc = null;
+        p.TrashedAtUtc = null;
+        ScheduleSave();
+        PoolChanged?.Invoke();
+        return true;
     }
 
     public bool AddTag(string id, string tag)
@@ -399,7 +468,7 @@ public class ProxyPool
             return (true, null);
 
         var candidates = _proxies.Values
-            .Where(p => p.IsAlive && !p.IsQuarantined)
+            .Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined)
             .Where(p => excludeIds == null || !excludeIds.Contains(p.Id))
             .AsEnumerable();
 

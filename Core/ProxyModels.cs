@@ -30,6 +30,14 @@ public enum RotationStrategy
     StickyDomain
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PoolTier
+{
+    Discovered,
+    Working,
+    Trash
+}
+
 public class ProxyEntry
 {
     public string Id => $"{Protocol.ToString().ToLowerInvariant()}://{Host}:{Port}";
@@ -57,6 +65,8 @@ public class ProxyEntry
     public int ConsecutiveFails { get; set; }
     public bool IsQuarantined { get; set; }
     public DateTime? QuarantinedAtUtc { get; set; }
+    public PoolTier Tier { get; set; } = PoolTier.Discovered;
+    public DateTime? TrashedAtUtc { get; set; }
     public bool Pinned { get; set; }
     public string Source { get; set; } = "manual";
     public string AdditionalHeaders { get; set; } = string.Empty;
@@ -163,6 +173,9 @@ public class PoolSettings
     public int CheckConcurrency { get; set; } = 80;
     public int CheckTimeoutMs { get; set; } = 4500;
     public int AutoFindIntervalMinutes { get; set; } = 5;
+    public int WorkingCheckIntervalMinutes { get; set; } = 5;
+    public int DiscoveredCheckIntervalMinutes { get; set; } = 120;
+    public int TrashAfterFails { get; set; } = 5;
     public int HealthCheckIntervalMinutes { get; set; } = 10;
     public int QuarantineAfterFails { get; set; } = 3;
     public int QuarantineRecoverMinutes { get; set; } = 30;

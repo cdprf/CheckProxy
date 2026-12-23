@@ -71,15 +71,20 @@ public class WebServerHost
         _app.MapGet("/api/summary", () =>
         {
             var all = _pool.GetAll();
-            var alive = all.Where(p => p.IsAlive && !p.IsQuarantined).ToList();
-            var countries = alive.Where(p => !string.IsNullOrWhiteSpace(p.CountryCode))
+            var working = _pool.GetWorking();
+            var discoveredCount = all.Count(p => p.Tier == PoolTier.Discovered);
+            var trashCount = all.Count(p => p.Tier == PoolTier.Trash);
+            var countries = working.Where(p => !string.IsNullOrWhiteSpace(p.CountryCode))
                 .Select(p => p.CountryCode).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(c => c).ToList();
             return Results.Ok(new
             {
                 Total = all.Count,
-                Alive = alive.Count,
+                Alive = working.Count,
+                Working = working.Count,
+                Discovered = discoveredCount,
+                Trash = trashCount,
                 Quarantined = all.Count(p => p.IsQuarantined),
-                AvgLatencyMs = alive.Count > 0 ? (int)alive.Average(p => p.LatencyMs) : 0,
+                AvgLatencyMs = working.Count > 0 ? (int)working.Average(p => p.LatencyMs) : 0,
                 Countries = countries,
                 IsChecking,
                 CheckedCount,
@@ -96,6 +101,9 @@ public class WebServerHost
             if (root.TryGetProperty("checkConcurrency", out var p1)) _pool.Settings.CheckConcurrency = Math.Clamp(p1.GetInt32(), 5, 300);
             if (root.TryGetProperty("checkTimeoutMs", out var p2)) _pool.Settings.CheckTimeoutMs = Math.Clamp(p2.GetInt32(), 1000, 30000);
             if (root.TryGetProperty("autoFindIntervalMinutes", out var p3)) _pool.Settings.AutoFindIntervalMinutes = Math.Clamp(p3.GetInt32(), 0, 1440);
+            if (root.TryGetProperty("workingCheckIntervalMinutes", out var p3b)) _pool.Settings.WorkingCheckIntervalMinutes = Math.Clamp(p3b.GetInt32(), 1, 1440);
+            if (root.TryGetProperty("discoveredCheckIntervalMinutes", out var p3c)) _pool.Settings.DiscoveredCheckIntervalMinutes = Math.Clamp(p3c.GetInt32(), 5, 10080);
+            if (root.TryGetProperty("trashAfterFails", out var p3d)) _pool.Settings.TrashAfterFails = Math.Clamp(p3d.GetInt32(), 1, 50);
             if (root.TryGetProperty("healthCheckIntervalMinutes", out var p4)) _pool.Settings.HealthCheckIntervalMinutes = Math.Clamp(p4.GetInt32(), 1, 1440);
             if (root.TryGetProperty("quarantineAfterFails", out var p5)) _pool.Settings.QuarantineAfterFails = Math.Clamp(p5.GetInt32(), 1, 20);
             if (root.TryGetProperty("quarantineRecoverMinutes", out var p5b)) _pool.Settings.QuarantineRecoverMinutes = Math.Clamp(p5b.GetInt32(), 1, 1440);
@@ -137,10 +145,19 @@ public class WebServerHost
         });
 
         // Proxies CRUD & operations
-        _app.MapGet("/api/proxies", (string? q, string? proto, string? country, string? tag, bool? aliveOnly) =>
+        _app.MapGet("/api/proxies", (string? q, string? proto, string? country, string? tag, string? tier, bool? aliveOnly) =>
         {
             var seq = _pool.GetAll().AsEnumerable();
-            if (aliveOnly == true) seq = seq.Where(p => p.IsAlive && !p.IsQuarantined);
+            if (!string.IsNullOrWhiteSpace(tier) && !tier.Equals("all", StringComparison.OrdinalIgnoreCase))
+            {
+                if (tier.Equals("working", StringComparison.OrdinalIgnoreCase))
+                    seq = seq.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined);
+                else if (tier.Equals("discovered", StringComparison.OrdinalIgnoreCase))
+                    seq = seq.Where(p => p.Tier == PoolTier.Discovered);
+                else if (tier.Equals("trash", StringComparison.OrdinalIgnoreCase))
+                    seq = seq.Where(p => p.Tier == PoolTier.Trash);
+            }
+            if (aliveOnly == true) seq = seq.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined);
             if (!string.IsNullOrWhiteSpace(proto) && Enum.TryParse<ProxyProtocol>(proto, true, out var pr))
                 seq = seq.Where(p => p.Protocol == pr);
             if (!string.IsNullOrWhiteSpace(country))
@@ -255,6 +272,44 @@ public class WebServerHost
         {
             int removed = _pool.RemoveDead();
             return Results.Ok(new { Removed = removed });
+        });
+
+        _app.MapPost("/api/proxies/empty-trash", () =>
+        {
+            int removed = _pool.EmptyTrash();
+            return Results.Ok(new { Removed = removed });
+        });
+
+        _app.MapPost("/api/proxies/restore-trash", (string id) =>
+        {
+            return _pool.RestoreFromTrash(id) ? Results.Ok() : Results.NotFound();
+        });
+
+        _app.MapPost("/api/proxies/check-tier", (string tier) =>
+        {
+            if (Interlocked.CompareExchange(ref _isCheckingBatch, 1, 0) != 0)
+                return Results.Conflict(new { Message = "Batch check already running" });
+
+            var targets = tier.Equals("working", StringComparison.OrdinalIgnoreCase)
+                ? _pool.GetWorking().ToList()
+                : _pool.GetDiscovered().Take(600).ToList();
+
+            CheckedCount = 0;
+            CheckTotal = targets.Count;
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await _checker.CheckBatchAsync(targets, _pool.Settings.CheckConcurrency, _pool.Settings.CheckTimeoutMs, _pool.Settings.TestUrl,
+                        (item, done, tot) =>
+                        {
+                            CheckedCount = done;
+                            _pool.UpsertRange(new[] { item }, preserveStats: false);
+                        });
+                }
+                finally { Interlocked.Exchange(ref _isCheckingBatch, 0); }
+            });
+            return Results.Accepted(value: new { Tier = tier, Queued = targets.Count });
         });
 
         _app.MapGet("/api/proxies/export", (string? format) =>

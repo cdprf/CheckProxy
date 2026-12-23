@@ -159,6 +159,8 @@ public class ProxyCheckerService
             entry.ConsecutiveFails = 0;
             entry.IsQuarantined = false;
             entry.QuarantinedAtUtc = null;
+            entry.Tier = PoolTier.Working;
+            entry.TrashedAtUtc = null;
             entry.LastError = string.Empty;
 
             // Try to parse httpbin /headers JSON for anonymity & outgoing IP
@@ -245,6 +247,8 @@ public class ProxyCheckerService
         entry.IsAlive = false;
         entry.FailCount++;
         entry.ConsecutiveFails++;
+        if (entry.Tier == PoolTier.Working)
+            entry.Tier = PoolTier.Discovered;
         entry.LastError = reason.Length > 120 ? reason[..120] : reason;
         entry.RecalculateScore();
     }
