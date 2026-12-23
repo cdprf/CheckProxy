@@ -191,7 +191,9 @@ public class PoolSettings
     public int CheckTimeoutMs { get; set; } = 4500;
     public int AutoFindIntervalMinutes { get; set; } = 5;
     public int WorkingCheckIntervalMinutes { get; set; } = 5;
+    public int WorkingCheckConcurrency { get; set; } = 30;
     public int DiscoveredCheckIntervalMinutes { get; set; } = 120;
+    public int DiscoveredCheckConcurrency { get; set; } = 80;
     public int TrashAfterFails { get; set; } = 5;
     public int HealthCheckIntervalMinutes { get; set; } = 10;
     public int QuarantineAfterFails { get; set; } = 3;

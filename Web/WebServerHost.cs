@@ -110,7 +110,9 @@ public class WebServerHost
             if (root.TryGetProperty("checkTimeoutMs", out var p2)) _pool.Settings.CheckTimeoutMs = Math.Clamp(p2.GetInt32(), 1000, 30000);
             if (root.TryGetProperty("autoFindIntervalMinutes", out var p3)) _pool.Settings.AutoFindIntervalMinutes = Math.Clamp(p3.GetInt32(), 0, 1440);
             if (root.TryGetProperty("workingCheckIntervalMinutes", out var p3b)) _pool.Settings.WorkingCheckIntervalMinutes = Math.Clamp(p3b.GetInt32(), 1, 1440);
+            if (root.TryGetProperty("workingCheckConcurrency", out var p3b2)) _pool.Settings.WorkingCheckConcurrency = Math.Clamp(p3b2.GetInt32(), 1, 300);
             if (root.TryGetProperty("discoveredCheckIntervalMinutes", out var p3c)) _pool.Settings.DiscoveredCheckIntervalMinutes = Math.Clamp(p3c.GetInt32(), 5, 10080);
+            if (root.TryGetProperty("discoveredCheckConcurrency", out var p3c2)) _pool.Settings.DiscoveredCheckConcurrency = Math.Clamp(p3c2.GetInt32(), 1, 300);
             if (root.TryGetProperty("trashAfterFails", out var p3d)) _pool.Settings.TrashAfterFails = Math.Clamp(p3d.GetInt32(), 1, 50);
             if (root.TryGetProperty("healthCheckIntervalMinutes", out var p4)) _pool.Settings.HealthCheckIntervalMinutes = Math.Clamp(p4.GetInt32(), 1, 1440);
             if (root.TryGetProperty("quarantineAfterFails", out var p5)) _pool.Settings.QuarantineAfterFails = Math.Clamp(p5.GetInt32(), 1, 20);
@@ -304,13 +306,17 @@ public class WebServerHost
                 ? _pool.GetWorking().ToList()
                 : _pool.GetDiscovered().Take(600).ToList();
 
+            int conc = tier.Equals("working", StringComparison.OrdinalIgnoreCase)
+                ? Math.Clamp(_pool.Settings.WorkingCheckConcurrency, 1, 300)
+                : Math.Clamp(_pool.Settings.DiscoveredCheckConcurrency, 1, 300);
+
             CheckedCount = 0;
             CheckTotal = targets.Count;
             _ = Task.Run(async () =>
             {
                 try
                 {
-                    await _checker.CheckBatchAsync(targets, _pool.Settings.CheckConcurrency, _pool.Settings.CheckTimeoutMs, _pool.Settings.TestUrl,
+                    await _checker.CheckBatchAsync(targets, conc, _pool.Settings.CheckTimeoutMs, _pool.Settings.TestUrl,
                         (item, done, tot) =>
                         {
                             CheckedCount = done;

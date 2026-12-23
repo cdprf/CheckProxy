@@ -731,7 +731,9 @@
             <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Check Timeout (ms)</div><input id="sTimeout" type="number" style="width:100%"/></div>
             <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Auto-Find Interval (min, 0=off)</div><input id="sAutoFind" type="number" style="width:100%"/></div>
             <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Working Pool Check (min, def 5)</div><input id="sWorkInt" type="number" style="width:100%"/></div>
+            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Working Test Threads (def 30)</div><input id="sWorkThreads" type="number" style="width:100%"/></div>
             <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Discovered Pool Check (min, def 120)</div><input id="sDiscInt" type="number" style="width:100%"/></div>
+            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">New / Discovered Threads (def 80)</div><input id="sDiscThreads" type="number" style="width:100%"/></div>
             <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Trash After Fails (def 5)</div><input id="sTrashFails" type="number" style="width:100%"/></div>
             <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Health Check Interval (min)</div><input id="sHealth" type="number" style="width:100%"/></div>
             <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Quarantine After Fails</div><input id="sQuarantine" type="number" style="width:100%"/></div>
@@ -956,7 +958,9 @@ async function loadSettings() {
   document.getElementById('sTimeout').value = s.settings.checkTimeoutMs;
   document.getElementById('sAutoFind').value = s.settings.autoFindIntervalMinutes;
   document.getElementById('sWorkInt').value = s.settings.workingCheckIntervalMinutes ?? 5;
+  document.getElementById('sWorkThreads').value = s.settings.workingCheckConcurrency ?? 30;
   document.getElementById('sDiscInt').value = s.settings.discoveredCheckIntervalMinutes ?? 120;
+  document.getElementById('sDiscThreads').value = s.settings.discoveredCheckConcurrency ?? 80;
   document.getElementById('sTrashFails').value = s.settings.trashAfterFails ?? 5;
   document.getElementById('sHealth').value = s.settings.healthCheckIntervalMinutes;
   document.getElementById('sQuarantine').value = s.settings.quarantineAfterFails;
@@ -987,7 +991,9 @@ async function saveSettings() {
     checkTimeoutMs: +document.getElementById('sTimeout').value,
     autoFindIntervalMinutes: +document.getElementById('sAutoFind').value,
     workingCheckIntervalMinutes: +document.getElementById('sWorkInt').value,
+    workingCheckConcurrency: +document.getElementById('sWorkThreads').value,
     discoveredCheckIntervalMinutes: +document.getElementById('sDiscInt').value,
+    discoveredCheckConcurrency: +document.getElementById('sDiscThreads').value,
     trashAfterFails: +document.getElementById('sTrashFails').value,
     healthCheckIntervalMinutes: +document.getElementById('sHealth').value,
     quarantineAfterFails: +document.getElementById('sQuarantine').value,

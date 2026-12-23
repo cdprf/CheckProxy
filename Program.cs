@@ -431,7 +431,7 @@ public static class Program
                     var working = pool.GetWorking().ToList();
                     if (working.Count > 0)
                     {
-                        var res = await checker.CheckBatchAsync(working, Math.Min(30, pool.Settings.CheckConcurrency), pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
+                        var res = await checker.CheckBatchAsync(working, Math.Clamp(pool.Settings.WorkingCheckConcurrency, 1, 300), pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
                         pool.UpsertRange(res, preserveStats: false);
                     }
 
@@ -463,7 +463,7 @@ public static class Program
                     var discovered = pool.GetDiscovered().Take(600).ToList();
                     if (discovered.Count > 0)
                     {
-                        var res = await checker.CheckBatchAsync(discovered, pool.Settings.CheckConcurrency, pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
+                        var res = await checker.CheckBatchAsync(discovered, Math.Clamp(pool.Settings.DiscoveredCheckConcurrency, 1, 300), pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
                         pool.UpsertRange(res, preserveStats: false);
                     }
                 }
@@ -628,7 +628,7 @@ public static class Program
 
                     var res = await checker.CheckBatchAsync(
                         batch,
-                        pool.Settings.CheckConcurrency,
+                        Math.Clamp(pool.Settings.DiscoveredCheckConcurrency, 1, 300),
                         pool.Settings.CheckTimeoutMs,
                         pool.Settings.TestUrl,
                         null,
