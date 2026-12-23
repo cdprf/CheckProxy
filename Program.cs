@@ -428,6 +428,8 @@ public static class Program
                 try
                 {
                     await Task.Delay(TimeSpan.FromMinutes(Math.Max(1, pool.Settings.WorkingCheckIntervalMinutes)), cts.Token);
+                    if (!pool.Settings.WorkingMonitorEnabled) continue;
+
                     var working = pool.GetWorking().ToList();
                     if (working.Count > 0)
                     {
@@ -451,28 +453,10 @@ public static class Program
             }
         }, cts.Token);
 
-        // 2) Discovered IPs Monitor: re-tests Discovered proxies every DiscoveredCheckIntervalMinutes (default 120 min = 2 hours)
-        //    Working ones promote to Working; 5 consecutive fails move to Trash.
-        _ = Task.Run(async () =>
-        {
-            while (!cts.Token.IsCancellationRequested)
-            {
-                try
-                {
-                    await Task.Delay(TimeSpan.FromMinutes(Math.Max(5, pool.Settings.DiscoveredCheckIntervalMinutes)), cts.Token);
-                    var discovered = pool.GetDiscovered().Take(600).ToList();
-                    if (discovered.Count > 0)
-                    {
-                        var res = await checker.CheckBatchAsync(discovered, Math.Clamp(pool.Settings.DiscoveredCheckConcurrency, 1, 300), pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
-                        pool.UpsertRange(res, preserveStats: false);
-                    }
-                }
-                catch (OperationCanceledException) { break; }
-                catch { }
-            }
-        }, cts.Token);
+        // 2) Continuous Auto-Tester (Unchecked first, then Discovered due for retest; controlled by AutoTestEnabled)
+        _ = StartContinuousAutoTesterAsync(pool, checker, cts.Token);
 
-        // Continuous Background Auto-Finder & Pool Expander (runs immediately at startup + every N minutes)
+        // 3) Continuous Auto-Finder (fetches new proxies from sources; controlled by AutoFindEnabled)
         _ = StartContinuousPoolExpanderAsync(pool, checker, cts.Token);
 
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
@@ -603,6 +587,61 @@ public static class Program
         AnsiConsole.Write(table);
     }
 
+    private static async Task StartContinuousAutoTesterAsync(ProxyPool pool, ProxyCheckerService checker, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            try
+            {
+                if (!pool.Settings.AutoTestEnabled)
+                {
+                    pool.BgIsRunning = false;
+                    pool.BgActivity = "Auto-Test Paused";
+                    await Task.Delay(2000, ct);
+                    continue;
+                }
+
+                var uncheckedBatch = pool.GetUnchecked().Take(500).ToList();
+                bool isUnchecked = uncheckedBatch.Count > 0;
+                var batch = isUnchecked ? uncheckedBatch : pool.GetDiscoveredDueForRetest().Take(500).ToList();
+
+                if (batch.Count == 0)
+                {
+                    pool.BgIsRunning = false;
+                    pool.BgActivity = "Idle";
+                    pool.BgDone = 0;
+                    pool.BgTotal = 0;
+                    await Task.Delay(15000, ct);
+                    continue;
+                }
+
+                pool.BgIsRunning = true;
+                pool.BgDone = 0;
+                pool.BgTotal = batch.Count;
+                pool.BgActivity = isUnchecked ? "Testing Unchecked" : "Retesting Discovered";
+
+                var res = await checker.CheckBatchAsync(
+                    batch,
+                    Math.Clamp(pool.Settings.DiscoveredCheckConcurrency, 1, 300),
+                    pool.Settings.CheckTimeoutMs,
+                    pool.Settings.TestUrl,
+                    (_, done, _) => { pool.BgDone = done; },
+                    ct);
+
+                pool.UpsertRange(res, preserveStats: false);
+                pool.BgIsRunning = false;
+
+                int newAlive = res.Count(p => p.IsAlive);
+                if (newAlive > 0 && !string.IsNullOrWhiteSpace(pool.Settings.WebhookUrl))
+                    _ = WebhookNotifier.NotifyAsync(pool.Settings.WebhookUrl, "new_alive_proxies", new { count = newAlive, totalAlive = pool.GetAlive().Count });
+
+                WebhookNotifier.TryNotifyLowPool(pool);
+            }
+            catch (OperationCanceledException) { break; }
+            catch { pool.BgIsRunning = false; await Task.Delay(5000, ct); }
+        }
+    }
+
     private static async Task StartContinuousPoolExpanderAsync(ProxyPool pool, ProxyCheckerService checker, CancellationToken ct)
     {
         bool firstRun = true;
@@ -618,31 +657,11 @@ public static class Program
                 }
                 firstRun = false;
 
-                if (pool.Settings.AutoFindIntervalMinutes <= 0)
+                if (!pool.Settings.AutoFindEnabled || pool.Settings.AutoFindIntervalMinutes <= 0)
                     continue;
 
                 var found = await ProxyFinder.FetchFromSourcesAsync(pool.Sources, ct);
                 pool.UpsertRange(found);
-
-                // Continuously verify unchecked proxies in batches of 400 so the alive pool keeps growing
-                while (!ct.IsCancellationRequested)
-                {
-                    var batch = pool.GetAll().Where(p => p.LastCheckedUtc == null).Take(400).ToList();
-                    if (batch.Count == 0) break;
-
-                    var res = await checker.CheckBatchAsync(
-                        batch,
-                        Math.Clamp(pool.Settings.DiscoveredCheckConcurrency, 1, 300),
-                        pool.Settings.CheckTimeoutMs,
-                        pool.Settings.TestUrl,
-                        null,
-                        ct);
-                    pool.UpsertRange(res, preserveStats: false);
-                    int newAlive = res.Count(p => p.IsAlive);
-                    if (newAlive > 0 && !string.IsNullOrWhiteSpace(pool.Settings.WebhookUrl))
-                        _ = WebhookNotifier.NotifyAsync(pool.Settings.WebhookUrl, "new_alive_proxies", new { count = newAlive, totalAlive = pool.GetAlive().Count });
-                }
-                WebhookNotifier.TryNotifyLowPool(pool);
             }
             catch (OperationCanceledException) { break; }
             catch { }

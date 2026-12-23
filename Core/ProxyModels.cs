@@ -189,6 +189,9 @@ public class PoolSettings
 {
     public int CheckConcurrency { get; set; } = 80;
     public int CheckTimeoutMs { get; set; } = 4500;
+    public bool AutoFindEnabled { get; set; } = true;
+    public bool AutoTestEnabled { get; set; } = true;
+    public bool WorkingMonitorEnabled { get; set; } = true;
     public int AutoFindIntervalMinutes { get; set; } = 5;
     public int WorkingCheckIntervalMinutes { get; set; } = 5;
     public int WorkingCheckConcurrency { get; set; } = 30;

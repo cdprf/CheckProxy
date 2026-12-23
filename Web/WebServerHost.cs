@@ -73,15 +73,18 @@ public class WebServerHost
             var all = _pool.GetAll();
             var working = _pool.GetWorking();
             var discoveredCount = all.Count(p => p.Tier == PoolTier.Discovered);
+            var uncheckedCount = all.Count(p => p.Tier == PoolTier.Discovered && p.LastCheckedUtc == null);
             var trashCount = all.Count(p => p.Tier == PoolTier.Trash);
             var countries = working.Where(p => !string.IsNullOrWhiteSpace(p.CountryCode))
                 .Select(p => p.CountryCode).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(c => c).ToList();
+            bool activeCheck = IsChecking || _pool.BgIsRunning;
             return Results.Ok(new
             {
                 Total = all.Count,
                 Alive = working.Count,
                 Working = working.Count,
                 Discovered = discoveredCount,
+                Unchecked = uncheckedCount,
                 Trash = trashCount,
                 Quarantined = all.Count(p => p.IsQuarantined),
                 AvgLatencyMs = working.Count > 0 ? (int)working.Average(p => p.LatencyMs) : 0,
@@ -94,9 +97,10 @@ public class WebServerHost
                 },
                 TotalBytesTransferred = all.Sum(p => p.TotalBytesTransferred),
                 Countries = countries,
-                IsChecking,
-                CheckedCount,
-                CheckTotal,
+                IsChecking = activeCheck,
+                Activity = IsChecking ? "Manual Batch" : _pool.BgActivity,
+                CheckedCount = IsChecking ? CheckedCount : _pool.BgDone,
+                CheckTotal = IsChecking ? CheckTotal : _pool.BgTotal,
                 Router = _router.GetStats(),
                 Settings = _pool.Settings
             });
@@ -108,6 +112,9 @@ public class WebServerHost
             var root = doc.RootElement;
             if (root.TryGetProperty("checkConcurrency", out var p1)) _pool.Settings.CheckConcurrency = Math.Clamp(p1.GetInt32(), 5, 300);
             if (root.TryGetProperty("checkTimeoutMs", out var p2)) _pool.Settings.CheckTimeoutMs = Math.Clamp(p2.GetInt32(), 1000, 30000);
+            if (root.TryGetProperty("autoFindEnabled", out var p3a)) _pool.Settings.AutoFindEnabled = p3a.GetBoolean();
+            if (root.TryGetProperty("autoTestEnabled", out var p3a2)) _pool.Settings.AutoTestEnabled = p3a2.GetBoolean();
+            if (root.TryGetProperty("workingMonitorEnabled", out var p3a3)) _pool.Settings.WorkingMonitorEnabled = p3a3.GetBoolean();
             if (root.TryGetProperty("autoFindIntervalMinutes", out var p3)) _pool.Settings.AutoFindIntervalMinutes = Math.Clamp(p3.GetInt32(), 0, 1440);
             if (root.TryGetProperty("workingCheckIntervalMinutes", out var p3b)) _pool.Settings.WorkingCheckIntervalMinutes = Math.Clamp(p3b.GetInt32(), 1, 1440);
             if (root.TryGetProperty("workingCheckConcurrency", out var p3b2)) _pool.Settings.WorkingCheckConcurrency = Math.Clamp(p3b2.GetInt32(), 1, 300);
@@ -152,6 +159,21 @@ public class WebServerHost
 
             _pool.Save();
             return Results.Ok(new { Settings = _pool.Settings, Router = _pool.Router });
+        });
+
+        _app.MapPost("/api/settings/toggle", (string key) =>
+        {
+            if (key.Equals("autoFind", StringComparison.OrdinalIgnoreCase))
+                _pool.Settings.AutoFindEnabled = !_pool.Settings.AutoFindEnabled;
+            else if (key.Equals("autoTest", StringComparison.OrdinalIgnoreCase))
+                _pool.Settings.AutoTestEnabled = !_pool.Settings.AutoTestEnabled;
+            else if (key.Equals("workingMonitor", StringComparison.OrdinalIgnoreCase))
+                _pool.Settings.WorkingMonitorEnabled = !_pool.Settings.WorkingMonitorEnabled;
+            else
+                return Results.BadRequest();
+
+            _pool.Save();
+            return Results.Ok(_pool.Settings);
         });
 
         // Proxies CRUD & operations

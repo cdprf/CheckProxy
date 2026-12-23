@@ -477,6 +477,9 @@
         Toggle Router
       </button>
       <button class="btn" id="btnSysProxy" onclick="toggleSystemProxy()" style="width:100%">System Proxy: OFF</button>
+      <div class="rail-label" style="margin-top:4px"><span>Background Workers</span></div>
+      <button class="btn green" id="btnAutoFind" onclick="toggleWorker('autoFind')" style="width:100%">Auto-Find: ON</button>
+      <button class="btn green" id="btnAutoTest" onclick="toggleWorker('autoTest')" style="width:100%">Auto-Test: ON</button>
     </div>
   </aside>
 
@@ -496,7 +499,7 @@
     <main>
       <div class="stats">
         <div class="stat mint"><div class="label">Working Pool (5m)</div><div class="val" style="color:var(--mint)" id="stAlive">0</div></div>
-        <div class="stat"><div class="label">Discovered IPs (2h)</div><div class="val" style="color:var(--cyan)" id="stDiscovered">0</div></div>
+        <div class="stat"><div class="label">Discovered (<span id="stUnchecked">0</span> new)</div><div class="val" style="color:var(--cyan)" id="stDiscovered">0</div></div>
         <div class="stat amber"><div class="label">Trash Bin (5+ Fails)</div><div class="val" style="color:var(--amber)" id="stTrash">0</div></div>
         <div class="stat"><div class="label">Avg Latency</div><div class="val" style="color:var(--cyan)" id="stLatency">0 ms</div></div>
         <div class="stat"><div class="label">Active / Total</div><div class="val"><span id="stActive">0</span> / <span id="stTotal">0</span></div></div>
@@ -751,6 +754,9 @@
           </div>
           <div style="margin-bottom:14px;font-size:13px;display:flex;gap:16px;flex-wrap:wrap">
             <label><input type="checkbox" id="sAllowLan"/> Allow LAN</label>
+            <label><input type="checkbox" id="sAutoFindOn"/> Auto-Find New Proxies</label>
+            <label><input type="checkbox" id="sAutoTestOn"/> Auto-Test Unchecked/Discovered</label>
+            <label><input type="checkbox" id="sWorkMonOn"/> Working 5m Health Monitor</label>
             <label><input type="checkbox" id="sReqAuth"/> Require Router Auth</label>
             <label><input type="checkbox" id="sChainOn"/> Enable Double-Hop Chaining</label>
             <label><input type="checkbox" id="sDirectFb"/> Fallback to DIRECT if pool fails</label>
@@ -799,6 +805,7 @@ async function refreshSummary() {
   document.getElementById('stTotal').textContent = s.total;
   document.getElementById('stAlive').textContent = s.working ?? s.alive;
   document.getElementById('stDiscovered').textContent = s.discovered ?? 0;
+  document.getElementById('stUnchecked').textContent = s.unchecked ?? 0;
   document.getElementById('stTrash').textContent = s.trash ?? 0;
   document.getElementById('stLatency').textContent = s.avgLatencyMs + ' ms';
   document.getElementById('stActive').textContent = s.router.activeConnections;
@@ -815,7 +822,14 @@ async function refreshSummary() {
     b.className = 'btn ' + (sp.enabled ? 'green' : '');
   }
   const cb = document.getElementById('hdrCheckBadge');
-  cb.textContent = s.isChecking ? `Checking ${s.checkedCount}/${s.checkTotal}` : 'Idle';
+  cb.textContent = s.isChecking ? `${s.activity || 'Checking'} ${s.checkedCount}/${s.checkTotal}` : (s.activity || 'Idle');
+  cb.className = 'badge ' + (s.isChecking ? 'ok' : '');
+  if (s.settings) {
+    const bf = document.getElementById('btnAutoFind');
+    const bt = document.getElementById('btnAutoTest');
+    if (bf) { bf.textContent = s.settings.autoFindEnabled ? 'Auto-Find: ON' : 'Auto-Find: OFF'; bf.className = 'btn ' + (s.settings.autoFindEnabled ? 'green' : 'red'); }
+    if (bt) { bt.textContent = s.settings.autoTestEnabled ? 'Auto-Test: ON' : 'Auto-Test: OFF'; bt.className = 'btn ' + (s.settings.autoTestEnabled ? 'green' : 'red'); }
+  }
   if (s.ipTypes) {
     document.getElementById('hdrIpTypes').textContent = `MOB: ${s.ipTypes.mobile} | RES: ${s.ipTypes.residential} | DC: ${s.ipTypes.datacenter}`;
   }
@@ -910,6 +924,7 @@ async function restoreBackup() {
   if (r) { alert(`Restored: ${r.addedProxies} proxies, ${r.mergedSources} sources.`); loadProxies(); refreshSummary(); }
 }
 async function toggleRouter() { await api('/api/router/toggle', { method:'POST' }); refreshSummary(); }
+async function toggleWorker(key) { await api('/api/settings/toggle?key=' + key, { method:'POST' }); refreshSummary(); }
 async function toggleSystemProxy() { await api('/api/system-proxy/toggle?enable=' + (!window._sysProxyOn), { method:'POST' }); refreshSummary(); }
 
 async function loadSources() {
@@ -961,6 +976,9 @@ async function loadSettings() {
   document.getElementById('sTestUrl').value = s.settings.testUrl || '';
   document.getElementById('sConc').value = s.settings.checkConcurrency;
   document.getElementById('sTimeout').value = s.settings.checkTimeoutMs;
+  document.getElementById('sAutoFindOn').checked = s.settings.autoFindEnabled !== false;
+  document.getElementById('sAutoTestOn').checked = s.settings.autoTestEnabled !== false;
+  document.getElementById('sWorkMonOn').checked = s.settings.workingMonitorEnabled !== false;
   document.getElementById('sAutoFind').value = s.settings.autoFindIntervalMinutes;
   document.getElementById('sWorkInt').value = s.settings.workingCheckIntervalMinutes ?? 5;
   document.getElementById('sWorkThreads').value = s.settings.workingCheckConcurrency ?? 30;
@@ -994,6 +1012,9 @@ async function saveSettings() {
     testUrl: document.getElementById('sTestUrl').value,
     checkConcurrency: +document.getElementById('sConc').value,
     checkTimeoutMs: +document.getElementById('sTimeout').value,
+    autoFindEnabled: document.getElementById('sAutoFindOn').checked,
+    autoTestEnabled: document.getElementById('sAutoTestOn').checked,
+    workingMonitorEnabled: document.getElementById('sWorkMonOn').checked,
     autoFindIntervalMinutes: +document.getElementById('sAutoFind').value,
     workingCheckIntervalMinutes: +document.getElementById('sWorkInt').value,
     workingCheckConcurrency: +document.getElementById('sWorkThreads').value,

@@ -27,6 +27,12 @@ public class ProxyPool
     public PoolSettings Settings { get; private set; } = new();
     public EmulationConfig Emulation { get; private set; } = new();
 
+    // Live background worker telemetry
+    public bool BgIsRunning { get; set; }
+    public string BgActivity { get; set; } = "Idle";
+    public int BgDone { get; set; }
+    public int BgTotal { get; set; }
+
     public event Action? PoolChanged;
 
     public ProxyPool(string? dataDir = null)
@@ -136,9 +142,27 @@ public class ProxyPool
 
     public IReadOnlyList<ProxyEntry> GetDiscovered() =>
         _proxies.Values.Where(p => p.Tier == PoolTier.Discovered)
-            .OrderBy(p => p.ConsecutiveFails)
-            .ThenByDescending(p => p.AddedUtc)
+            .OrderBy(p => p.LastCheckedUtc.HasValue ? 1 : 0)
+            .ThenBy(p => p.ConsecutiveFails)
+            .ThenBy(p => p.LastCheckedUtc ?? DateTime.MinValue)
             .ToList();
+
+    public IReadOnlyList<ProxyEntry> GetUnchecked() =>
+        _proxies.Values.Where(p => p.Tier == PoolTier.Discovered && p.LastCheckedUtc == null)
+            .OrderByDescending(p => p.AddedUtc)
+            .ToList();
+
+    public IReadOnlyList<ProxyEntry> GetDiscoveredDueForRetest()
+    {
+        int mins = Math.Max(5, Settings.DiscoveredCheckIntervalMinutes);
+        var cutoff = DateTime.UtcNow.AddMinutes(-mins);
+        return _proxies.Values
+            .Where(p => p.Tier == PoolTier.Discovered && (p.LastCheckedUtc == null || p.LastCheckedUtc <= cutoff))
+            .OrderBy(p => p.LastCheckedUtc.HasValue ? 1 : 0)
+            .ThenBy(p => p.ConsecutiveFails)
+            .ThenBy(p => p.LastCheckedUtc ?? DateTime.MinValue)
+            .ToList();
+    }
 
     public IReadOnlyList<ProxyEntry> GetTrash() =>
         _proxies.Values.Where(p => p.Tier == PoolTier.Trash)
