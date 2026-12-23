@@ -53,6 +53,7 @@
     <span class="badge" id="hdrPorts">HTTP :8888 | SOCKS5 :1080</span>
     <span class="badge ok" id="hdrRouterState">Router Running</span>
     <button class="btn" onclick="toggleRouter()">⏯ Router</button>
+    <button class="btn" id="btnSysProxy" onclick="toggleSystemProxy()">🖥 System Proxy: OFF</button>
   </div>
 </header>
 
@@ -159,7 +160,7 @@
           <button class="btn primary" onclick="saveStrategy()">Apply</button>
         </div>
         <div style="font-size:12.5px;color:var(--muted)">
-          Configure your browser/tool to use HTTP proxy <code>127.0.0.1:8888</code> or SOCKS5 <code>127.0.0.1:1080</code>.
+          Configure your browser/tool to use HTTP proxy <code>127.0.0.1:8888</code>, SOCKS5 <code>127.0.0.1:1080</code>, or PAC URL <a href="/proxy.pac" target="_blank" style="color:var(--cyan)"><code>/proxy.pac</code></a>.
         </div>
       </div>
 
@@ -226,6 +227,13 @@ async function refreshSummary() {
   const rs = document.getElementById('hdrRouterState');
   rs.textContent = s.router.isRunning ? 'Router Running' : 'Router Stopped';
   rs.className = 'badge ' + (s.router.isRunning ? 'ok' : 'off');
+  const sp = await api('/api/system-proxy');
+  if (sp && sp.supported) {
+    window._sysProxyOn = sp.enabled;
+    const b = document.getElementById('btnSysProxy');
+    b.textContent = sp.enabled ? '🖥 System Proxy: ON' : '🖥 System Proxy: OFF';
+    b.className = 'btn ' + (sp.enabled ? 'green' : '');
+  }
   const cb = document.getElementById('hdrCheckBadge');
   cb.textContent = s.isChecking ? `Checking ${s.checkedCount}/${s.checkTotal}` : 'Idle';
 
@@ -277,6 +285,7 @@ async function pinOne(id) { await api(`/api/proxies/pin?id=${encodeURIComponent(
 async function delOne(id) { await api(`/api/proxies?id=${encodeURIComponent(id)}`, { method:'DELETE' }); loadProxies(); refreshSummary(); }
 async function cleanDead() { await api('/api/proxies/clean-dead', { method:'POST' }); loadProxies(); refreshSummary(); }
 async function toggleRouter() { await api('/api/router/toggle', { method:'POST' }); refreshSummary(); }
+async function toggleSystemProxy() { await api('/api/system-proxy/toggle?enable=' + (!window._sysProxyOn), { method:'POST' }); refreshSummary(); }
 
 async function loadSources() {
   const list = await api('/api/sources');

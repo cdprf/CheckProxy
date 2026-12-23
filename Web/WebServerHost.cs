@@ -279,6 +279,56 @@ public class WebServerHost
             return Results.Ok(_pool.Router.Rules);
         });
 
+        // PAC auto-config endpoint for Windows / Browsers
+        _app.MapGet("/proxy.pac", () =>
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine("function FindProxyForURL(url, host) {");
+            sb.AppendLine("  if (isPlainHostName(host) || shExpMatch(host, '*.local') || isInNet(dnsResolve(host), '127.0.0.0', '255.0.0.0') || isInNet(dnsResolve(host), '192.168.0.0', '255.255.0.0') || isInNet(dnsResolve(host), '10.0.0.0', '255.0.0.0')) return 'DIRECT';");
+            foreach (var r in _pool.Router.Rules.Where(x => x.Enabled && x.Direct))
+            {
+                sb.AppendLine($"  if (shExpMatch(host, '{r.DomainPattern}')) return 'DIRECT';");
+            }
+            sb.AppendLine($"  return 'PROXY 127.0.0.1:{_pool.Router.HttpPort}; SOCKS5 127.0.0.1:{_pool.Router.SocksPort}; DIRECT';");
+            sb.AppendLine("}");
+            return Results.Text(sb.ToString(), "application/x-ns-proxy-autoconfig");
+        });
+
+        // Windows System Proxy status & toggle (HKCU Internet Settings)
+        _app.MapGet("/api/system-proxy", () =>
+        {
+            if (!OperatingSystem.IsWindows())
+                return Results.Ok(new { Supported = false, Enabled = false, Server = "" });
+            try
+            {
+                using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings", false);
+                int enabled = Convert.ToInt32(key?.GetValue("ProxyEnable", 0) ?? 0);
+                string server = key?.GetValue("ProxyServer")?.ToString() ?? "";
+                return Results.Ok(new { Supported = true, Enabled = enabled == 1, Server = server });
+            }
+            catch { return Results.Ok(new { Supported = true, Enabled = false, Server = "" }); }
+        });
+
+        _app.MapPost("/api/system-proxy/toggle", (bool enable) =>
+        {
+            if (!OperatingSystem.IsWindows())
+                return Results.BadRequest(new { Message = "Windows only" });
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Internet Settings", true);
+            if (key == null) return Results.Problem("Registry key not found");
+
+            if (enable)
+            {
+                key.SetValue("ProxyEnable", 1, Microsoft.Win32.RegistryValueKind.DWord);
+                key.SetValue("ProxyServer", $"127.0.0.1:{_pool.Router.HttpPort}", Microsoft.Win32.RegistryValueKind.String);
+                key.SetValue("ProxyOverride", "localhost;127.*;10.*;192.168.*;<local>", Microsoft.Win32.RegistryValueKind.String);
+            }
+            else
+            {
+                key.SetValue("ProxyEnable", 0, Microsoft.Win32.RegistryValueKind.DWord);
+            }
+            return Results.Ok(new { Enabled = enable, Server = enable ? $"127.0.0.1:{_pool.Router.HttpPort}" : "" });
+        });
+
         await _app.StartAsync(ct);
     }
 
