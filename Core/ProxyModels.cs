@@ -38,6 +38,15 @@ public enum PoolTier
     Trash
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ProxyIpType
+{
+    Unknown,
+    Residential,
+    Datacenter,
+    Mobile
+}
+
 public class ProxyEntry
 {
     public string Id => $"{Protocol.ToString().ToLowerInvariant()}://{Host}:{Port}";
@@ -51,11 +60,18 @@ public class ProxyEntry
     public string Country { get; set; } = string.Empty;
     public string CountryCode { get; set; } = string.Empty;
     public string Asn { get; set; } = string.Empty;
+    public string Isp { get; set; } = string.Empty;
+    public ProxyIpType IpType { get; set; } = ProxyIpType.Unknown;
     public string OutgoingIp { get; set; } = string.Empty;
 
     public bool IsAlive { get; set; }
     public int LatencyMs { get; set; }
+    public int MinLatencyMs { get; set; }
+    public int MaxLatencyMs { get; set; }
     public double BandwidthKbps { get; set; }
+    public long TotalBytesTransferred { get; set; }
+    public DateTime? LastSuccessUtc { get; set; }
+    public double UptimePercent => (SuccessCount + FailCount) == 0 ? 0 : Math.Round(SuccessCount * 100.0 / (SuccessCount + FailCount), 1);
     public bool? TlsVerified { get; set; }
     public bool SupportsUdp { get; set; }
     public List<string> Tags { get; set; } = new();
@@ -131,6 +147,7 @@ public class RoutingRule
     public string? CountryCode { get; set; }
     public ProxyProtocol? Protocol { get; set; }
     public AnonymityLevel MinAnonymity { get; set; } = AnonymityLevel.Unknown;
+    public ProxyIpType? RequiredIpType { get; set; }
     public string? RequiredTag { get; set; }
     public bool Direct { get; set; }
     public bool Enabled { get; set; } = true;

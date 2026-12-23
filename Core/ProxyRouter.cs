@@ -180,7 +180,7 @@ public class ProxyRouter
                 }
 
                 _domainHits.AddOrUpdate(targetHost, 1, (_, c) => c + 1);
-                var (reqCountry, reqSession, reqProto, reqTag) = ParseCommercialAuthUser(authUser);
+                var (reqCountry, reqSession, reqProto, reqTag, reqIpType) = ParseCommercialAuthUser(authUser);
 
                 // Check Router-level Service Emulation for plain HTTP requests
                 if (!isConnect && _pool.Emulation.InterceptInRouter)
@@ -202,7 +202,7 @@ public class ProxyRouter
 
                 for (int attempt = 0; attempt < maxAttempts; attempt++)
                 {
-                    var (useDirect, selected) = _pool.SelectProxyForTarget(targetHost, tried, reqProto, reqCountry, reqSession, reqTag);
+                    var (useDirect, selected) = _pool.SelectProxyForTarget(targetHost, tried, reqProto, reqCountry, reqSession, reqTag, reqIpType);
                     if (!useDirect && selected == null)
                         break;
 
@@ -239,8 +239,8 @@ public class ProxyRouter
                         if (isConnect)
                             await clientStream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 Connection Established\r\n\r\n"), ct);
 
-                        _pool.RecordRouterOutcome(selected.Id, true, (int)sw.ElapsedMilliseconds);
                         bytes = await RelayBiDirectionalAsync(clientStream, upStream, ct);
+                        _pool.RecordRouterOutcome(selected.Id, true, (int)sw.ElapsedMilliseconds, null, bytes);
                         Interlocked.Increment(ref _successRequests);
                         LogRequest("HTTP", targetDisplay, upstreamDisplay, true, (int)sw.ElapsedMilliseconds, bytes, "");
                         return;
@@ -415,8 +415,8 @@ public class ProxyRouter
                     {
                         using var upstreamTcp = await ConnectThroughUpstreamAsync(selected, targetHost, targetPort, isConnectTunnel: true, null, ct);
                         await stream.WriteAsync(new byte[] { 0x05, 0x00, 0x00, 0x01, 0, 0, 0, 0, 0, 0 }, ct);
-                        _pool.RecordRouterOutcome(selected.Id, true, (int)sw.ElapsedMilliseconds);
                         bytes = await RelayBiDirectionalAsync(stream, upstreamTcp.GetStream(), ct);
+                        _pool.RecordRouterOutcome(selected.Id, true, (int)sw.ElapsedMilliseconds, null, bytes);
                         Interlocked.Increment(ref _successRequests);
                         LogRequest("SOCKS5", targetDisplay, upstreamDisplay, true, (int)sw.ElapsedMilliseconds, bytes, "");
                         return;
@@ -726,15 +726,16 @@ public class ProxyRouter
         return (null, null);
     }
 
-    private static (string? CountryCode, string? SessionId, ProxyProtocol? Protocol, string? Tag) ParseCommercialAuthUser(string? username)
+    private static (string? CountryCode, string? SessionId, ProxyProtocol? Protocol, string? Tag, ProxyIpType? IpType) ParseCommercialAuthUser(string? username)
     {
         if (string.IsNullOrWhiteSpace(username))
-            return (null, null, null, null);
+            return (null, null, null, null, null);
 
         string? country = null;
         string? session = null;
         ProxyProtocol? proto = null;
         string? tag = null;
+        ProxyIpType? ipType = null;
 
         var mCountry = System.Text.RegularExpressions.Regex.Match(username, @"(?:^|[-_])country-([a-zA-Z]{2})(?:$|[-_])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         if (mCountry.Success) country = mCountry.Groups[1].Value.ToUpperInvariant();
@@ -749,7 +750,11 @@ public class ProxyRouter
         var mTag = System.Text.RegularExpressions.Regex.Match(username, @"(?:^|[-_])tag-([a-zA-Z0-9]+)(?:$|[-_])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
         if (mTag.Success) tag = mTag.Groups[1].Value.ToLowerInvariant();
 
-        return (country, session, proto, tag);
+        var mType = System.Text.RegularExpressions.Regex.Match(username, @"(?:^|[-_])iptype-(mobile|residential|datacenter)(?:$|[-_])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (mType.Success && Enum.TryParse<ProxyIpType>(mType.Groups[1].Value, true, out var it))
+            ipType = it;
+
+        return (country, session, proto, tag, ipType);
     }
 
     private static Dictionary<string, string> ParseHeadersDict(string[] lines)

@@ -16,15 +16,15 @@ public class ProxyCheckerService
     })
     { Timeout = TimeSpan.FromSeconds(6) };
 
-    private static readonly ConcurrentDictionary<string, (string Country, string Code, string Asn)> GeoCache = LoadGeoCache();
+    private static readonly ConcurrentDictionary<string, (string Country, string Code, string Asn, string Isp, ProxyIpType IpType)> GeoCache = LoadGeoCache();
     private static readonly string GeoCachePath = Path.Combine(AppContext.BaseDirectory, "data", "geocache.json");
     private static readonly object GeoSaveLock = new();
     private static string? _localPublicIp;
     private static DateTime _localIpFetchedAt = DateTime.MinValue;
 
-    private static ConcurrentDictionary<string, (string Country, string Code, string Asn)> LoadGeoCache()
+    private static ConcurrentDictionary<string, (string Country, string Code, string Asn, string Isp, ProxyIpType IpType)> LoadGeoCache()
     {
-        var dict = new ConcurrentDictionary<string, (string, string, string)>(StringComparer.OrdinalIgnoreCase);
+        var dict = new ConcurrentDictionary<string, (string, string, string, string, ProxyIpType)>(StringComparer.OrdinalIgnoreCase);
         try
         {
             var path = Path.Combine(AppContext.BaseDirectory, "data", "geocache.json");
@@ -35,14 +35,35 @@ public class ProxyCheckerService
                 {
                     foreach (var kv in parsed)
                     {
-                        if (kv.Value.Length >= 3)
-                            dict[kv.Key] = (kv.Value[0], kv.Value[1], kv.Value[2]);
+                        if (kv.Value.Length >= 5 && Enum.TryParse<ProxyIpType>(kv.Value[4], true, out var ipt))
+                            dict[kv.Key] = (kv.Value[0], kv.Value[1], kv.Value[2], kv.Value[3], ipt);
+                        else if (kv.Value.Length >= 3)
+                            dict[kv.Key] = (kv.Value[0], kv.Value[1], kv.Value[2], "", ClassifyIpType(kv.Value[2], "", false, false));
                     }
                 }
             }
         }
         catch { }
         return dict;
+    }
+
+    public static ProxyIpType ClassifyIpType(string? asn, string? isp, bool isMobile, bool isHosting)
+    {
+        if (isMobile) return ProxyIpType.Mobile;
+        var combined = $"{asn} {isp}".ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(combined)) return ProxyIpType.Unknown;
+
+        string[] mobileKw = { "mobile", "cellular", "wireless", "lte", "4g", "5g", "vodafone", "turkcell", "t-mobile", "verizon wireless", "att mobility", "orange ", "telefonica", "o2 ", "mts ", "beeline", "megafon", "jio", "airtel", "docomo", "softbank", "kddi", "china mobile", "china unicom", "avea", "turk telekom mobil" };
+        foreach (var kw in mobileKw)
+            if (combined.Contains(kw, StringComparison.Ordinal)) return ProxyIpType.Mobile;
+
+        if (isHosting) return ProxyIpType.Datacenter;
+
+        string[] dcKw = { "amazon", "aws", "google", "microsoft", "azure", "digitalocean", "hetzner", "ovh", "linode", "akamai", "vultr", "contabo", "oracle", "cloudflare", "m247", "leaseweb", "choopa", "datacamp", "scaleway", "upcloud", "hostinger", "ionos", "kamatera", "serverius", "cogent", "psychz", "quadranet", "rackspace", "softlayer", "alibaba", "tencent", "datacenter", "data center", "cloud", "vps", "hosting", "colocation", "server" };
+        foreach (var kw in dcKw)
+            if (combined.Contains(kw, StringComparison.Ordinal)) return ProxyIpType.Datacenter;
+
+        return ProxyIpType.Residential;
     }
 
     private static void SaveGeoCache()
@@ -52,7 +73,7 @@ public class ProxyCheckerService
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(GeoCachePath)!);
-                var serializable = GeoCache.ToDictionary(kv => kv.Key, kv => new[] { kv.Value.Country, kv.Value.Code, kv.Value.Asn });
+                var serializable = GeoCache.ToDictionary(kv => kv.Key, kv => new[] { kv.Value.Country, kv.Value.Code, kv.Value.Asn, kv.Value.Isp, kv.Value.IpType.ToString() });
                 File.WriteAllText(GeoCachePath, JsonSerializer.Serialize(serializable));
             }
             catch { }
@@ -161,6 +182,12 @@ public class ProxyCheckerService
             entry.QuarantinedAtUtc = null;
             entry.Tier = PoolTier.Working;
             entry.TrashedAtUtc = null;
+            entry.LastSuccessUtc = DateTime.UtcNow;
+            if (entry.LatencyMs > 0)
+            {
+                if (entry.MinLatencyMs == 0 || entry.LatencyMs < entry.MinLatencyMs) entry.MinLatencyMs = entry.LatencyMs;
+                if (entry.LatencyMs > entry.MaxLatencyMs) entry.MaxLatencyMs = entry.LatencyMs;
+            }
             entry.LastError = string.Empty;
 
             // Try to parse httpbin /headers JSON for anonymity & outgoing IP
@@ -187,6 +214,12 @@ public class ProxyCheckerService
                 entry.Country = geo.Country;
                 entry.CountryCode = geo.Code;
                 entry.Asn = geo.Asn;
+                entry.Isp = geo.Isp;
+                entry.IpType = geo.IpType;
+            }
+            else if (entry.IpType == ProxyIpType.Unknown && !string.IsNullOrWhiteSpace(entry.Asn))
+            {
+                entry.IpType = ClassifyIpType(entry.Asn, entry.Isp, false, false);
             }
             else if (IPAddress.TryParse(entry.Host, out _))
             {
@@ -334,14 +367,14 @@ public class ProxyCheckerService
         }
     }
 
-    private static async Task<(string Country, string Code, string Asn)> GetGeoAsync(string ip, CancellationToken ct)
+    private static async Task<(string Country, string Code, string Asn, string Isp, ProxyIpType IpType)> GetGeoAsync(string ip, CancellationToken ct)
     {
         if (GeoCache.TryGetValue(ip, out var cached))
             return cached;
 
         try
         {
-            var json = await DirectHttp.GetStringAsync($"http://ip-api.com/json/{ip}?fields=status,country,countryCode,as", ct);
+            var json = await DirectHttp.GetStringAsync($"http://ip-api.com/json/{ip}?fields=status,country,countryCode,as,isp,org,mobile,hosting", ct);
             using var doc = JsonDocument.Parse(json);
             var r = doc.RootElement;
             if (r.TryGetProperty("status", out var st) && st.GetString() == "success")
@@ -349,7 +382,13 @@ public class ProxyCheckerService
                 var c = r.TryGetProperty("country", out var cp) ? (cp.GetString() ?? "") : "";
                 var cc = r.TryGetProperty("countryCode", out var ccp) ? (ccp.GetString() ?? "") : "";
                 var asn = r.TryGetProperty("as", out var ap) ? (ap.GetString() ?? "") : "";
-                var res = (c, cc, asn);
+                var isp = r.TryGetProperty("isp", out var iprop) ? (iprop.GetString() ?? "") : "";
+                var org = r.TryGetProperty("org", out var oprop) ? (oprop.GetString() ?? "") : "";
+                bool isMobile = r.TryGetProperty("mobile", out var mp) && mp.ValueKind == JsonValueKind.True;
+                bool isHosting = r.TryGetProperty("hosting", out var hp) && hp.ValueKind == JsonValueKind.True;
+                var fullIsp = string.IsNullOrWhiteSpace(isp) ? org : isp;
+                var ipType = ClassifyIpType(asn, $"{fullIsp} {org}", isMobile, isHosting);
+                var res = (c, cc, asn, fullIsp, ipType);
                 GeoCache[ip] = res;
                 SaveGeoCache();
                 return res;
@@ -357,7 +396,7 @@ public class ProxyCheckerService
         }
         catch { }
 
-        return ("", "", "");
+        return ("", "", "", "", ProxyIpType.Unknown);
     }
 
     /// <summary>

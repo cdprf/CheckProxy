@@ -61,7 +61,11 @@ public class ProxyPool
                     Settings = state.Settings ?? new PoolSettings();
                     Emulation = state.Emulation ?? new EmulationConfig();
                     foreach (var p in _proxies.Values)
+                    {
+                        if (p.IpType == ProxyIpType.Unknown && (!string.IsNullOrWhiteSpace(p.Asn) || !string.IsNullOrWhiteSpace(p.Isp)))
+                            p.IpType = ProxyCheckerService.ClassifyIpType(p.Asn, p.Isp, false, false);
                         ApplyTierRules(p);
+                    }
                     return;
                 }
             }
@@ -174,6 +178,14 @@ public class ProxyPool
                     continue;
                 e.Pinned = existing.Pinned;
                 e.AddedUtc = existing.AddedUtc;
+                e.TotalBytesTransferred = Math.Max(e.TotalBytesTransferred, existing.TotalBytesTransferred);
+                e.MinLatencyMs = existing.MinLatencyMs > 0 && e.MinLatencyMs > 0 ? Math.Min(existing.MinLatencyMs, e.MinLatencyMs) : Math.Max(existing.MinLatencyMs, e.MinLatencyMs);
+                e.MaxLatencyMs = Math.Max(existing.MaxLatencyMs, e.MaxLatencyMs);
+                if (e.LastSuccessUtc == null) e.LastSuccessUtc = existing.LastSuccessUtc;
+                if (e.IpType == ProxyIpType.Unknown && existing.IpType != ProxyIpType.Unknown) e.IpType = existing.IpType;
+                if (string.IsNullOrWhiteSpace(e.Isp)) e.Isp = existing.Isp;
+                if (e.IpType == ProxyIpType.Unknown && (!string.IsNullOrWhiteSpace(e.Asn) || !string.IsNullOrWhiteSpace(e.Isp)))
+                    e.IpType = ProxyCheckerService.ClassifyIpType(e.Asn, e.Isp, false, false);
                 if (existing.Tags.Count > 0)
                 {
                     foreach (var t in existing.Tags)
@@ -280,7 +292,7 @@ public class ProxyPool
         return count;
     }
 
-    public void RecordRouterOutcome(string proxyId, bool success, int latencyMs, string? error = null)
+    public void RecordRouterOutcome(string proxyId, bool success, int latencyMs, string? error = null, long bytesTransferred = 0)
     {
         if (!_proxies.TryGetValue(proxyId, out var p)) return;
 
@@ -291,8 +303,15 @@ public class ProxyPool
             p.ConsecutiveFails = 0;
             p.IsQuarantined = false;
             p.QuarantinedAtUtc = null;
+            p.LastSuccessUtc = DateTime.UtcNow;
+            if (bytesTransferred > 0)
+                p.TotalBytesTransferred += bytesTransferred;
             if (latencyMs > 0)
+            {
                 p.LatencyMs = p.LatencyMs == 0 ? latencyMs : (int)(p.LatencyMs * 0.6 + latencyMs * 0.4);
+                if (p.MinLatencyMs == 0 || latencyMs < p.MinLatencyMs) p.MinLatencyMs = latencyMs;
+                if (latencyMs > p.MaxLatencyMs) p.MaxLatencyMs = latencyMs;
+            }
             p.LastError = "";
         }
         else
@@ -457,7 +476,8 @@ public class ProxyPool
         ProxyProtocol? requiredProtocol = null,
         string? requiredCountryCode = null,
         string? sessionKey = null,
-        string? requiredTag = null)
+        string? requiredTag = null,
+        ProxyIpType? requiredIpType = null)
     {
         // 1. Evaluate routing rules
         var matchedRule = Router.Rules
@@ -481,6 +501,9 @@ public class ProxyPool
         if (!string.IsNullOrWhiteSpace(requiredTag))
             candidates = candidates.Where(p => p.Tags.Any(t => t.Equals(requiredTag, StringComparison.OrdinalIgnoreCase)));
 
+        if (requiredIpType.HasValue && requiredIpType.Value != ProxyIpType.Unknown)
+            candidates = candidates.Where(p => p.IpType == requiredIpType.Value);
+
         if (matchedRule != null)
         {
             if (string.IsNullOrWhiteSpace(requiredCountryCode) && !string.IsNullOrWhiteSpace(matchedRule.CountryCode))
@@ -491,6 +514,8 @@ public class ProxyPool
                 candidates = candidates.Where(p => p.Anonymity >= matchedRule.MinAnonymity);
             if (string.IsNullOrWhiteSpace(requiredTag) && !string.IsNullOrWhiteSpace(matchedRule.RequiredTag))
                 candidates = candidates.Where(p => p.Tags.Any(t => t.Equals(matchedRule.RequiredTag, StringComparison.OrdinalIgnoreCase)));
+            if (!requiredIpType.HasValue && matchedRule.RequiredIpType.HasValue && matchedRule.RequiredIpType.Value != ProxyIpType.Unknown)
+                candidates = candidates.Where(p => p.IpType == matchedRule.RequiredIpType.Value);
         }
 
         var list = candidates.ToList();

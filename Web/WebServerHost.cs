@@ -85,6 +85,14 @@ public class WebServerHost
                 Trash = trashCount,
                 Quarantined = all.Count(p => p.IsQuarantined),
                 AvgLatencyMs = working.Count > 0 ? (int)working.Average(p => p.LatencyMs) : 0,
+                IpTypes = new
+                {
+                    Mobile = working.Count(p => p.IpType == ProxyIpType.Mobile),
+                    Residential = working.Count(p => p.IpType == ProxyIpType.Residential),
+                    Datacenter = working.Count(p => p.IpType == ProxyIpType.Datacenter),
+                    Unknown = working.Count(p => p.IpType == ProxyIpType.Unknown)
+                },
+                TotalBytesTransferred = all.Sum(p => p.TotalBytesTransferred),
                 Countries = countries,
                 IsChecking,
                 CheckedCount,
@@ -145,7 +153,7 @@ public class WebServerHost
         });
 
         // Proxies CRUD & operations
-        _app.MapGet("/api/proxies", (string? q, string? proto, string? country, string? tag, string? tier, bool? aliveOnly) =>
+        _app.MapGet("/api/proxies", (string? q, string? proto, string? country, string? tag, string? tier, string? ipType, bool? aliveOnly) =>
         {
             var seq = _pool.GetAll().AsEnumerable();
             if (!string.IsNullOrWhiteSpace(tier) && !tier.Equals("all", StringComparison.OrdinalIgnoreCase))
@@ -160,6 +168,8 @@ public class WebServerHost
             if (aliveOnly == true) seq = seq.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined);
             if (!string.IsNullOrWhiteSpace(proto) && Enum.TryParse<ProxyProtocol>(proto, true, out var pr))
                 seq = seq.Where(p => p.Protocol == pr);
+            if (!string.IsNullOrWhiteSpace(ipType) && Enum.TryParse<ProxyIpType>(ipType, true, out var ipt))
+                seq = seq.Where(p => p.IpType == ipt);
             if (!string.IsNullOrWhiteSpace(country))
                 seq = seq.Where(p => p.CountryCode.Equals(country, StringComparison.OrdinalIgnoreCase) ||
                                      p.Country.Contains(country, StringComparison.OrdinalIgnoreCase));

@@ -410,6 +410,9 @@
   .pill.alive { background: var(--mint-dim); color: var(--mint); border: 1px solid rgba(16, 245, 160, 0.3); }
   .pill.dead { background: var(--red-dim); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.3); }
   .pill.proto { background: var(--cyan-dim); color: var(--cyan); border: 1px solid rgba(34, 211, 238, 0.28); }
+  .pill.mobile { background: rgba(168, 85, 247, 0.16); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.35); }
+  .pill.res { background: var(--mint-dim); color: var(--mint); border: 1px solid rgba(16, 245, 160, 0.35); }
+  .pill.dc { background: var(--amber-dim); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.35); }
 
   .hidden { display: none !important; }
   .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -485,6 +488,7 @@
         <span class="badge" id="hdrPorts">HTTP :8888 | SOCKS5 :1080</span>
       </div>
       <div class="topbar-right">
+        <span class="badge" id="hdrIpTypes">MOB: 0 | RES: 0 | DC: 0</span>
         <span class="badge" id="hdrCheckBadge">Idle</span>
       </div>
     </header>
@@ -524,6 +528,12 @@
           <select id="fCountry" onchange="loadProxies()">
             <option value="">All Countries</option>
           </select>
+          <select id="fIpType" onchange="loadProxies()">
+            <option value="">All IP Types</option>
+            <option value="Mobile">Mobile (4G/5G)</option>
+            <option value="Residential">Residential (Müstakil)</option>
+            <option value="Datacenter">Datacenter</option>
+          </select>
           <input id="fTag" placeholder="Filter tag (e.g. cf_ok)" oninput="loadProxies()" style="width:145px"/>
           <label style="font-size:13px;display:flex;align-items:center;gap:6px;cursor:pointer">
             <input type="checkbox" id="fAlive" onchange="loadProxies()"/> Alive Only
@@ -553,8 +563,8 @@
           <table>
             <thead>
               <tr>
-                <th>Address</th><th>Protocol</th><th>Status</th><th>Latency / Speed</th><th>Score</th>
-                <th>Anonymity / Tags</th><th>Country / ASN</th><th>Source</th><th>Actions</th>
+                <th>Address</th><th>Protocol</th><th>Status</th><th>IP Type</th><th>Latency / Speed</th><th>Uptime / Stats</th>
+                <th>Anonymity / Tags</th><th>Country / ISP</th><th>Source</th><th>Actions</th>
               </tr>
             </thead>
             <tbody id="poolRows"></tbody>
@@ -638,6 +648,12 @@
             <div class="toolbar">
               <input id="ruleDomain" placeholder="Domain (*.google.com or *)" style="flex:1"/>
               <input id="ruleCountry" placeholder="Country (US, DE)" style="width:110px"/>
+              <select id="ruleIpType" style="width:130px">
+                <option value="">Any IP Type</option>
+                <option value="Mobile">Mobile</option>
+                <option value="Residential">Residential</option>
+                <option value="Datacenter">Datacenter</option>
+              </select>
               <input id="ruleTag" placeholder="Tag (cf_ok)" style="width:100px"/>
               <label style="font-size:12px"><input type="checkbox" id="ruleDirect"/> DIRECT</label>
               <button class="btn green" onclick="addRule()">+ Add</button>
@@ -798,6 +814,9 @@ async function refreshSummary() {
   }
   const cb = document.getElementById('hdrCheckBadge');
   cb.textContent = s.isChecking ? `Checking ${s.checkedCount}/${s.checkTotal}` : 'Idle';
+  if (s.ipTypes) {
+    document.getElementById('hdrIpTypes').textContent = `MOB: ${s.ipTypes.mobile} | RES: ${s.ipTypes.residential} | DC: ${s.ipTypes.datacenter}`;
+  }
 
   const cf = document.getElementById('fCountry');
   const prev = cf.value;
@@ -825,20 +844,27 @@ async function loadProxies() {
   const q = encodeURIComponent(document.getElementById('fSearch').value || '');
   const proto = encodeURIComponent(document.getElementById('fProto').value || '');
   const country = encodeURIComponent(document.getElementById('fCountry').value || '');
+  const ipType = encodeURIComponent(document.getElementById('fIpType').value || '');
   const tag = encodeURIComponent(document.getElementById('fTag').value || '');
   const alive = document.getElementById('fAlive').checked;
-  const rows = await api(`/api/proxies?tier=${currentTier}&q=${q}&proto=${proto}&country=${country}&tag=${tag}&aliveOnly=${alive}`);
+  const rows = await api(`/api/proxies?tier=${currentTier}&q=${q}&proto=${proto}&country=${country}&ipType=${ipType}&tag=${tag}&aliveOnly=${alive}`);
   if (!rows) return;
   const tbody = document.getElementById('poolRows');
-  tbody.innerHTML = rows.map(p => `
+  tbody.innerHTML = rows.map(p => {
+    const it = p.ipType || 'Unknown';
+    const itCls = it === 'Mobile' ? 'mobile' : (it === 'Residential' ? 'res' : (it === 'Datacenter' ? 'dc' : 'proto'));
+    const itLabel = it === 'Residential' ? 'Müstakil' : it;
+    const kb = p.totalBytesTransferred ? (p.totalBytesTransferred / 1024).toFixed(1) + ' KB' : '0 KB';
+    return `
     <tr>
       <td><code>${p.address}</code> ${p.pinned ? '<span class="pill proto">PIN</span>' : ''}</td>
       <td><span class="pill proto">${p.protocol}</span></td>
       <td><span class="pill ${p.tier === 'Working' ? 'alive' : 'dead'}">${p.tier || (p.isAlive ? 'Working' : 'Discovered')}</span> ${p.consecutiveFails > 0 ? `<span class="mono" style="font-size:10.5px;color:var(--muted)">(${p.consecutiveFails}f)</span>` : ''}</td>
+      <td><span class="pill ${itCls}">${itLabel}</span></td>
       <td class="mono">${p.latencyMs} ms ${p.bandwidthKbps > 0 ? `<br><span style="color:var(--cyan);font-size:11px">${p.bandwidthKbps} KB/s</span>` : ''}</td>
-      <td class="mono"><b>${p.score}</b></td>
+      <td class="mono"><b>${p.score}</b> <span style="color:var(--mint);font-size:11px">(${p.uptimePercent ?? 0}%)</span><br><span style="color:var(--muted);font-size:10.5px">${p.successCount}✓/${p.failCount}✕ • ${kb}</span></td>
       <td>${p.anonymity} ${(p.tags || []).map(t => `<span class="pill proto" style="cursor:pointer" title="Click to remove tag" onclick="removeTag('${p.id}','${t}')">${t} ×</span>`).join(' ')} <button class="btn" style="padding:1px 6px;font-size:10px" onclick="addTag('${p.id}')">+tag</button></td>
-      <td>${p.countryCode || ''} ${p.country || ''} <span style="color:var(--muted)">${p.asn || ''}</span></td>
+      <td>${p.countryCode || ''} ${p.country || ''} <span style="color:var(--muted);font-size:11px">${p.isp || p.asn || ''}</span></td>
       <td>${p.source}</td>
       <td style="white-space:nowrap">
         ${p.tier === 'Trash' ? `<button class="btn green" onclick="restoreTrash('${p.id}')">Restore</button>` : `<button class="btn" onclick="checkOne('${p.id}')">Test</button>`}
@@ -848,7 +874,7 @@ async function loadProxies() {
         <button class="btn red" onclick="delOne('${p.id}')">✕</button>
       </td>
     </tr>
-  `).join('');
+  `; }).join('');
 }
 
 async function importProxies() {
@@ -1043,8 +1069,9 @@ async function loadRouter() {
 }
 async function saveStrategy() { await api('/api/router/strategy?strategy=' + document.getElementById('rStrategy').value, { method:'POST' }); refreshSummary(); }
 async function addRule() {
+  const ipt = document.getElementById('ruleIpType').value || null;
   await api('/api/router/rules', { method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ domainPattern: document.getElementById('ruleDomain').value || '*', countryCode: document.getElementById('ruleCountry').value || null, requiredTag: document.getElementById('ruleTag').value || null, direct: document.getElementById('ruleDirect').checked }) });
+    body: JSON.stringify({ domainPattern: document.getElementById('ruleDomain').value || '*', countryCode: document.getElementById('ruleCountry').value || null, requiredIpType: ipt, requiredTag: document.getElementById('ruleTag').value || null, direct: document.getElementById('ruleDirect').checked }) });
   loadRouter();
 }
 async function delRule(id) { await api('/api/router/rules/' + id, { method:'DELETE' }); loadRouter(); }
