@@ -819,6 +819,11 @@ async function refreshSummary() {
   if (s.ipTypes) {
     document.getElementById('hdrIpTypes').textContent = `MOB: ${s.ipTypes.mobile} | RES: ${s.ipTypes.residential} | DC: ${s.ipTypes.datacenter}`;
   }
+  const curWork = s.working ?? s.alive ?? 0;
+  if (window._lastWorkingCount !== undefined && window._lastWorkingCount !== curWork && !document.getElementById('tab-pool').classList.contains('hidden')) {
+    loadProxies();
+  }
+  window._lastWorkingCount = curWork;
 
   const cf = document.getElementById('fCountry');
   const prev = cf.value;

@@ -115,6 +115,15 @@ public class ProxyCheckerService
             Password = candidate.Password,
             Source = candidate.Source,
             Pinned = candidate.Pinned,
+            Tier = candidate.Tier,
+            IsAlive = candidate.IsAlive,
+            IpType = candidate.IpType,
+            Isp = candidate.Isp,
+            Tags = new List<string>(candidate.Tags),
+            TotalBytesTransferred = candidate.TotalBytesTransferred,
+            MinLatencyMs = candidate.MinLatencyMs,
+            MaxLatencyMs = candidate.MaxLatencyMs,
+            LastSuccessUtc = candidate.LastSuccessUtc,
             AddedUtc = candidate.AddedUtc,
             SuccessCount = candidate.SuccessCount,
             FailCount = candidate.FailCount,
@@ -132,7 +141,7 @@ public class ProxyCheckerService
                     entry.Protocol = ProxyProtocol.Socks5;
             }
 
-            var proxyUri = new Uri(entry.UriString);
+            var proxyUri = ToWebProxyUri(entry);
             var webProxy = new WebProxy(proxyUri);
             if (!string.IsNullOrWhiteSpace(entry.Username))
                 webProxy.Credentials = new NetworkCredential(entry.Username, entry.Password ?? "");
@@ -275,11 +284,26 @@ public class ProxyCheckerService
         return results.ToList();
     }
 
+    private static Uri ToWebProxyUri(ProxyEntry e)
+    {
+        var scheme = e.Protocol == ProxyProtocol.Https ? "http" : e.Protocol.ToString().ToLowerInvariant();
+        return string.IsNullOrWhiteSpace(e.Username)
+            ? new Uri($"{scheme}://{e.Host}:{e.Port}")
+            : new Uri($"{scheme}://{e.Username}:{e.Password}@{e.Host}:{e.Port}");
+    }
+
     private static void MarkFail(ProxyEntry entry, string reason)
     {
-        entry.IsAlive = false;
         entry.FailCount++;
         entry.ConsecutiveFails++;
+        if (entry.Tier == PoolTier.Working && entry.ConsecutiveFails < 3)
+        {
+            // Keep Working on transient single timeout/429; demote only after 3 consecutive fails
+            entry.LastError = reason.Length > 120 ? reason[..120] : reason;
+            entry.RecalculateScore();
+            return;
+        }
+        entry.IsAlive = false;
         if (entry.Tier == PoolTier.Working)
             entry.Tier = PoolTier.Discovered;
         entry.LastError = reason.Length > 120 ? reason[..120] : reason;
@@ -404,7 +428,7 @@ public class ProxyCheckerService
     /// </summary>
     public async Task<ProxyEntry> RunQualityBenchmarkAsync(ProxyEntry candidate, int timeoutMs = 8000, CancellationToken ct = default)
     {
-        var proxyUri = new Uri(candidate.UriString);
+        var proxyUri = ToWebProxyUri(candidate);
         var webProxy = new WebProxy(proxyUri);
         if (!string.IsNullOrWhiteSpace(candidate.Username))
             webProxy.Credentials = new NetworkCredential(candidate.Username, candidate.Password ?? "");

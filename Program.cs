@@ -475,9 +475,13 @@ public static class Program
         // Continuous Background Auto-Finder & Pool Expander (runs immediately at startup + every N minutes)
         _ = StartContinuousPoolExpanderAsync(pool, checker, cts.Token);
 
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => pool.Save();
+
         try { await Task.Delay(Timeout.Infinite, cts.Token); }
         catch (OperationCanceledException) { }
 
+        pool.Save();
         router.Stop();
         await web.StopAsync();
     }
