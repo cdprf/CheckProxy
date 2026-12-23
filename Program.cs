@@ -1,149 +1,275 @@
-using Spectre.Console;
-using System.Net;
 using System.CommandLine;
+using System.Diagnostics;
+using CheckProxy.Core;
+using CheckProxy.Web;
+using Spectre.Console;
 
-/// <summary>
-/// Defines the entry point for the application.
-/// </summary>
-public class Program
+namespace CheckProxy;
+
+public static class Program
 {
-    /// <summary>
-    /// The main entry point for the application.
-    /// </summary>
-    /// <param name="args">The command-line arguments.</param>
-    /// <returns>An integer representing the exit code.</returns>
     public static async Task<int> Main(string[] args)
     {
-        var proxyArgument = new Argument<string?>("proxy", "A single proxy address (e.g., 1.2.3.4:8080).");
-        var fileOption = new Option<FileInfo?>("--file", "A file containing a list of proxies, one per line.");
-        var timeoutOption = new Option<int>("--timeout", () => 5000, "Timeout in milliseconds for each check.");
+        var root = new RootCommand("CheckProxy v2.0 — Proxy Finder, Pool, Checker, HTTP/SOCKS5 Router & Web UI");
 
-        var rootCommand = new RootCommand("CheckProxy - A tool to check the validity of proxy servers.")
+        // 1. check command
+        var proxyArg = new Argument<string?>("proxy", () => null, "Single proxy (e.g. 1.2.3.4:8080 or socks5://1.2.3.4:1080)");
+        var fileOpt = new Option<FileInfo?>("--file", "File containing proxy list (one per line)");
+        var timeoutOpt = new Option<int>("--timeout", () => 5000, "Timeout in ms");
+        var concOpt = new Option<int>("--concurrency", () => 40, "Concurrent checks");
+        var checkCmd = new Command("check", "Check a single proxy or a file list")
         {
-            proxyArgument,
-            fileOption,
-            timeoutOption
+            proxyArg, fileOpt, timeoutOpt, concOpt
         };
-
-        rootCommand.SetHandler(async (proxy, file, timeout) =>
+        checkCmd.SetHandler(async (proxy, file, timeout, conc) =>
         {
-            if (proxy != null)
-            {
-                await CheckSingleProxy(proxy, timeout);
-            }
+            if (!string.IsNullOrWhiteSpace(proxy))
+                await RunSingleCheckAsync(proxy, timeout);
             else if (file != null)
-            {
-                await CheckProxiesFromFile(file, timeout);
-            }
+                await RunFileCheckAsync(file, timeout, conc);
             else
+                AnsiConsole.MarkupLine("[red]Provide a proxy address or --file <path>.[/]");
+        }, proxyArg, fileOpt, timeoutOpt, concOpt);
+
+        // 2. find command
+        var autoCheckOpt = new Option<bool>("--check", () => false, "Automatically check newly discovered proxies");
+        var findCmd = new Command("find", "Discover proxies from configured sources and save to Pool") { autoCheckOpt };
+        findCmd.SetHandler(async (autoCheck) =>
+        {
+            var pool = new ProxyPool();
+            var found = await AnsiConsole.Status().StartAsync("Fetching proxy sources...", async _ =>
+                await ProxyFinder.FetchFromSourcesAsync(pool.Sources));
+            int added = pool.UpsertRange(found);
+            AnsiConsole.MarkupLine($"[green]Fetched {found.Count} proxies, added {added} new entries to pool.[/]");
+
+            if (autoCheck && added > 0)
             {
-                AnsiConsole.MarkupLine("[red]Error: You must provide a proxy address or a file.[/]");
+                var checker = new ProxyCheckerService();
+                var uncheckedItems = pool.GetAll().Where(p => p.LastCheckedUtc == null).ToList();
+                await RunProgressCheckAsync(pool, checker, uncheckedItems);
             }
-        }, proxyArgument, fileOption, timeoutOption);
+        }, autoCheckOpt);
 
-        return await rootCommand.InvokeAsync(args);
+        // 3. pool command
+        var poolCmd = new Command("pool", "Inspect or manage the persistent proxy pool");
+        var listSub = new Command("list", "List alive proxies in the pool");
+        listSub.SetHandler(() =>
+        {
+            var pool = new ProxyPool();
+            PrintProxyTable(pool.GetAlive().Take(50));
+        });
+        var cleanSub = new Command("clean", "Remove dead proxies from the pool");
+        cleanSub.SetHandler(() =>
+        {
+            var pool = new ProxyPool();
+            int removed = pool.RemoveDead();
+            AnsiConsole.MarkupLine($"[yellow]Removed {removed} dead proxies.[/]");
+        });
+        var checkPoolSub = new Command("check", "Re-check all proxies in the pool");
+        checkPoolSub.SetHandler(async () =>
+        {
+            var pool = new ProxyPool();
+            await RunProgressCheckAsync(pool, new ProxyCheckerService(), pool.GetAll().ToList());
+        });
+        poolCmd.AddCommand(listSub);
+        poolCmd.AddCommand(cleanSub);
+        poolCmd.AddCommand(checkPoolSub);
+
+        // 4. serve command (Router + Embedded Web UI + Live Console Dashboard)
+        var httpPortOpt = new Option<int>("--http", () => 8888, "Local HTTP/HTTPS CONNECT router port");
+        var socksPortOpt = new Option<int>("--socks", () => 1080, "Local SOCKS5 router port");
+        var webPortOpt = new Option<int>("--web", () => 5050, "Embedded Web UI port");
+        var lanOpt = new Option<bool>("--lan", () => false, "Allow LAN access");
+        var openOpt = new Option<bool>("--open", () => false, "Open Web UI in default browser");
+        var serveCmd = new Command("serve", "Start HTTP/SOCKS5 Proxy Router, Embedded Web UI, and background monitor")
+        {
+            httpPortOpt, socksPortOpt, webPortOpt, lanOpt, openOpt
+        };
+        serveCmd.SetHandler(async (httpPort, socksPort, webPort, allowLan, openBrowser) =>
+        {
+            await RunServeAsync(httpPort, socksPort, webPort, allowLan, openBrowser);
+        }, httpPortOpt, socksPortOpt, webPortOpt, lanOpt, openOpt);
+
+        // Backward compatibility: allow `checkproxy 1.2.3.4:8080` directly on root
+        root.AddArgument(proxyArg);
+        root.AddOption(fileOpt);
+        root.AddOption(timeoutOpt);
+        root.SetHandler(async (proxy, file, timeout) =>
+        {
+            if (!string.IsNullOrWhiteSpace(proxy))
+                await RunSingleCheckAsync(proxy, timeout);
+            else if (file != null)
+                await RunFileCheckAsync(file, timeout, 40);
+            else
+                AnsiConsole.MarkupLine("[cyan]CheckProxy v2.0[/] — Run [bold]CheckProxy serve --open[/] for Router + Web UI, or [bold]CheckProxy --help[/].");
+        }, proxyArg, fileOpt, timeoutOpt);
+
+        root.AddCommand(checkCmd);
+        root.AddCommand(findCmd);
+        root.AddCommand(poolCmd);
+        root.AddCommand(serveCmd);
+
+        return await root.InvokeAsync(args);
     }
 
-    /// <summary>
-    /// Checks a single proxy address and displays the results.
-    /// </summary>
-    /// <param name="proxyAddress">The proxy address string (e.g., "1.2.3.4:8080").</param>
-    /// <param name="timeout">The timeout in milliseconds for each check.</param>
-    static async Task CheckSingleProxy(string proxyAddress, int timeout)
+    private static async Task RunSingleCheckAsync(string proxyInput, int timeoutMs)
     {
-        if (IPEndPoint.TryParse(proxyAddress, out _))
+        if (!ProxyFinder.TryParseSingle(proxyInput, ProxyProtocol.Http, "cli", out var candidate))
         {
-            var webProxy = new WebProxy(proxyAddress);
-            var checker = new ProxyChecker(webProxy);
-            var proxyInfo = await checker.CheckProxyAsync();
-
-            var table = new Table();
-            table.AddColumn("Property");
-            table.AddColumn("Value");
-
-            table.AddRow("Address", proxyInfo.Address ?? "N/A");
-            table.AddRow("Type", proxyInfo.Type ?? "N/A");
-            table.AddRow("Anonymity", proxyInfo.Anonymity ?? "N/A");
-            table.AddRow("Country", proxyInfo.Country ?? "N/A");
-            table.AddRow("ASN", proxyInfo.Asn ?? "N/A");
-            table.AddRow("Outgoing IP", proxyInfo.OutgoingIp ?? "N/A");
-            table.AddRow("Alive", proxyInfo.IsAlive ? "[green]Yes[/]" : "[red]No[/]");
-            table.AddRow("Additional Headers", proxyInfo.AdditionalHeaders ?? "N/A");
-
-            AnsiConsole.Write(table);
-        }
-        else
-        {
-            AnsiConsole.MarkupLine($"[red]Error:[/] Invalid proxy address format: {proxyAddress}");
-        }
-    }
-
-    /// <summary>
-    /// Reads a list of proxy addresses from a file and checks them concurrently.
-    /// </summary>
-    /// <param name="file">The file containing the list of proxies.</param>
-    /// <param name="timeout">The timeout in milliseconds for each check.</param>
-    static async Task CheckProxiesFromFile(FileInfo file, int timeout)
-    {
-        if (!file.Exists)
-        {
-            AnsiConsole.MarkupLine($"[red]Error:[/] File not found: {file.FullName}");
+            AnsiConsole.MarkupLine($"[red]Invalid proxy address:[/] {proxyInput}");
             return;
         }
 
-        var proxies = await File.ReadAllLinesAsync(file.FullName);
-        AnsiConsole.MarkupLine($"[yellow]Found {proxies.Length} proxies in {file.Name}. Starting checks...[/]");
+        var checker = new ProxyCheckerService();
+        var info = await checker.CheckAsync(candidate, timeoutMs, detectProtocolIfUnknown: !proxyInput.Contains("://"));
 
-        var table = new Table();
-        table.AddColumn("Address");
-        table.AddColumn("Type");
-        table.AddColumn("Anonymity");
-        table.AddColumn("Country");
-        table.AddColumn("ASN");
-        table.AddColumn("Outgoing IP");
-        table.AddColumn("Alive");
+        var table = new Table().Border(TableBorder.Rounded);
+        table.AddColumn("Property");
+        table.AddColumn("Value");
+        table.AddRow("Address", info.UriString);
+        table.AddRow("Alive", info.IsAlive ? "[green]Yes[/]" : $"[red]No[/] ({info.LastError})");
+        table.AddRow("Latency", $"{info.LatencyMs} ms");
+        table.AddRow("Score", $"{info.Score}");
+        table.AddRow("Anonymity", info.Anonymity.ToString());
+        table.AddRow("Country", $"{info.CountryCode} {info.Country}".Trim());
+        table.AddRow("ASN", info.Asn);
+        table.AddRow("Outgoing IP", info.OutgoingIp);
+        AnsiConsole.Write(table);
+    }
 
-        var tasks = new List<Task>();
-        var semaphore = new SemaphoreSlim(10); // Limit to 10 concurrent checks
-
-        foreach (var proxyAddress in proxies)
+    private static async Task RunFileCheckAsync(FileInfo file, int timeoutMs, int concurrency)
+    {
+        if (!file.Exists)
         {
-            await semaphore.WaitAsync();
+            AnsiConsole.MarkupLine($"[red]File not found:[/] {file.FullName}");
+            return;
+        }
 
-            tasks.Add(Task.Run(async () =>
+        var text = await File.ReadAllTextAsync(file.FullName);
+        var entries = ProxyFinder.ParseText(text, ProxyProtocol.Http, file.Name);
+        AnsiConsole.MarkupLine($"[yellow]Parsed {entries.Count} valid proxies from {file.Name}. Checking...[/]");
+
+        var pool = new ProxyPool();
+        pool.UpsertRange(entries);
+        await RunProgressCheckAsync(pool, new ProxyCheckerService(), entries, timeoutMs, concurrency);
+    }
+
+    private static async Task RunProgressCheckAsync(
+        ProxyPool pool,
+        ProxyCheckerService checker,
+        List<ProxyEntry> targets,
+        int? timeoutOverride = null,
+        int? concOverride = null)
+    {
+        if (targets.Count == 0)
+        {
+            AnsiConsole.MarkupLine("[yellow]No proxies to check.[/]");
+            return;
+        }
+
+        int timeout = timeoutOverride ?? pool.Settings.CheckTimeoutMs;
+        int conc = concOverride ?? pool.Settings.CheckConcurrency;
+        List<ProxyEntry> checkedList = new();
+
+        await AnsiConsole.Progress().StartAsync(async ctx =>
+        {
+            var task = ctx.AddTask("[cyan]Checking proxies[/]", maxValue: targets.Count);
+            checkedList = await checker.CheckBatchAsync(targets, conc, timeout, pool.Settings.TestUrl, (item, done, _) =>
+            {
+                task.Value = done;
+            });
+        });
+
+        pool.UpsertRange(checkedList, preserveStats: false);
+        var alive = checkedList.Where(p => p.IsAlive).OrderBy(p => p.LatencyMs).ToList();
+        AnsiConsole.MarkupLine($"[green]Done:[/] {alive.Count}/{checkedList.Count} alive.");
+        PrintProxyTable(alive.Take(30));
+    }
+
+    private static async Task RunServeAsync(int httpPort, int socksPort, int webPort, bool allowLan, bool openBrowser)
+    {
+        var pool = new ProxyPool();
+        pool.Router.HttpPort = httpPort;
+        pool.Router.SocksPort = socksPort;
+        pool.Router.AllowLan = allowLan;
+        pool.Save();
+
+        var checker = new ProxyCheckerService();
+        var router = new ProxyRouter(pool);
+        var web = new WebServerHost(pool, checker, router);
+
+        using var cts = new CancellationTokenSource();
+        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+
+        router.Start();
+        await web.StartAsync(webPort, allowLan, cts.Token);
+
+        var webUrl = $"http://{(allowLan ? "0.0.0.0" : "127.0.0.1")}:{webPort}";
+        AnsiConsole.Write(new Panel(
+            $"[bold green]CheckProxy v2.0 Platform Running[/]\n" +
+            $"• [cyan]Web UI:[/]      {webUrl}\n" +
+            $"• [cyan]HTTP Proxy:[/]  127.0.0.1:{httpPort}\n" +
+            $"• [cyan]SOCKS5:[/]      127.0.0.1:{socksPort}\n" +
+            $"• [cyan]Pool:[/]        {pool.GetAll().Count} total ({pool.GetAlive().Count} alive)\n\n" +
+            $"[dim]Press Ctrl+C to stop.[/]")
+        { Border = BoxBorder.Rounded, Header = new PanelHeader(" 🌐 CheckProxy Router & Web UI ") });
+
+        if (openBrowser)
+        {
+            try { Process.Start(new ProcessStartInfo { FileName = $"http://127.0.0.1:{webPort}", UseShellExecute = true }); }
+            catch { }
+        }
+
+        // Background health monitor
+        _ = Task.Run(async () =>
+        {
+            while (!cts.Token.IsCancellationRequested)
             {
                 try
                 {
-                    if (IPEndPoint.TryParse(proxyAddress, out _))
+                    await Task.Delay(TimeSpan.FromMinutes(Math.Max(2, pool.Settings.HealthCheckIntervalMinutes)), cts.Token);
+                    var alive = pool.GetAlive().Take(50).ToList();
+                    if (alive.Count > 0)
                     {
-                        var webProxy = new WebProxy(proxyAddress);
-                        var checker = new ProxyChecker(webProxy);
-                        var proxyInfo = await checker.CheckProxyAsync();
+                        var res = await checker.CheckBatchAsync(alive, 20, pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
+                        pool.UpsertRange(res, preserveStats: false);
+                    }
+                }
+                catch (OperationCanceledException) { break; }
+                catch { }
+            }
+        }, cts.Token);
 
-                        table.AddRow(
-                            proxyInfo.Address ?? "N/A",
-                            proxyInfo.Type ?? "N/A",
-                            proxyInfo.Anonymity ?? "N/A",
-                            proxyInfo.Country ?? "N/A",
-                            proxyInfo.Asn ?? "N/A",
-                            proxyInfo.OutgoingIp ?? "N/A",
-                            proxyInfo.IsAlive ? "[green]Yes[/]" : "[red]No[/]"
-                        );
-                    }
-                    else
-                    {
-                        table.AddRow(proxyAddress, "[red]Invalid[/]", "[red]Invalid[/]", "[red]Invalid[/]", "[red]Invalid[/]", "[red]Invalid[/]", "[red]No[/]");
-                    }
-                }
-                finally
-                {
-                    semaphore.Release();
-                }
-            }));
+        try { await Task.Delay(Timeout.Infinite, cts.Token); }
+        catch (OperationCanceledException) { }
+
+        router.Stop();
+        await web.StopAsync();
+    }
+
+    private static void PrintProxyTable(IEnumerable<ProxyEntry> entries)
+    {
+        var table = new Table().Border(TableBorder.Rounded);
+        table.AddColumn("Address");
+        table.AddColumn("Proto");
+        table.AddColumn("Latency");
+        table.AddColumn("Score");
+        table.AddColumn("Anonymity");
+        table.AddColumn("Country");
+        table.AddColumn("Outgoing IP");
+
+        foreach (var p in entries)
+        {
+            table.AddRow(
+                p.Address,
+                p.Protocol.ToString(),
+                $"{p.LatencyMs} ms",
+                $"{p.Score}",
+                p.Anonymity.ToString(),
+                $"{p.CountryCode} {p.Country}".Trim(),
+                p.OutgoingIp);
         }
 
-        await Task.WhenAll(tasks);
         AnsiConsole.Write(table);
-        AnsiConsole.MarkupLine("[green]All proxy checks complete.[/]");
     }
 }

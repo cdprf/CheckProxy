@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>CheckProxy — Finder • Pool • Checker • Router</title>
+<style>
+  :root {
+    --bg: #0b1120; --panel: #111827; --card: #1e293b; --border: #334155;
+    --text: #f8fafc; --muted: #94a3b8; --blue: #3b82f6; --green: #10b981;
+    --amber: #f59e0b; --red: #ef4444; --cyan: #06b6d4;
+  }
+  * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, sans-serif; }
+  body { margin: 0; background: var(--bg); color: var(--text); }
+  header { background: var(--panel); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; }
+  .badge { padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--card); border: 1px solid var(--border); }
+  .badge.ok { background: #064e3b; border-color: var(--green); color: #a7f3d0; }
+  .badge.off { background: #7f1d1d; border-color: var(--red); color: #fecaca; }
+  nav { display: flex; gap: 8px; padding: 12px 24px 0; background: var(--panel); border-bottom: 1px solid var(--border); }
+  nav button { background: transparent; color: var(--muted); border: none; border-bottom: 2px solid transparent; padding: 10px 16px; cursor: pointer; font-weight: 600; font-size: 14px; }
+  nav button.active { color: var(--text); border-bottom-color: var(--blue); }
+  main { padding: 20px 24px; max-width: 1440px; margin: 0 auto; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .stat { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .stat .label { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .stat .val { font-size: 22px; font-weight: 700; }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; align-items: center; }
+  input, select, textarea { background: #0f172a; color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; font-size: 13px; }
+  button.btn { background: var(--card); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 8px 13px; font-size: 13px; font-weight: 600; cursor: pointer; }
+  button.btn:hover { opacity: 0.9; }
+  button.primary { background: var(--blue); border-color: var(--blue); }
+  button.green { background: var(--green); border-color: var(--green); color: #052e16; }
+  button.amber { background: var(--amber); border-color: var(--amber); color: #111827; }
+  button.red { background: var(--red); border-color: var(--red); }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; overflow: hidden; font-size: 13px; }
+  th, td { padding: 9px 12px; text-align: left; border-bottom: 1px solid #1f2937; }
+  th { background: var(--card); color: #cbd5e1; font-weight: 600; }
+  tr:hover { background: #172033; }
+  .pill { padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+  .pill.alive { background: #065f46; color: #d1fae5; }
+  .pill.dead { background: #7f1d1d; color: #fecaca; }
+  .pill.proto { background: #1e3a8a; color: #dbeafe; }
+  .hidden { display: none; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">🌐 CheckProxy Platform <span class="badge" id="hdrCheckBadge">Idle</span></div>
+  <div style="display:flex;gap:8px;align-items:center;">
+    <span class="badge" id="hdrPorts">HTTP :8888 | SOCKS5 :1080</span>
+    <span class="badge ok" id="hdrRouterState">Router Running</span>
+    <button class="btn" onclick="toggleRouter()">⏯ Router</button>
+  </div>
+</header>
+
+<nav>
+  <button class="active" onclick="showTab('pool', this)">Proxy Pool</button>
+  <button onclick="showTab('finder', this)">Finder &amp; Sources</button>
+  <button onclick="showTab('router', this)">Router &amp; Live Logs</button>
+</nav>
+
+<main>
+  <div class="stats">
+    <div class="stat"><div class="label">Total Pool</div><div class="val" id="stTotal">0</div></div>
+    <div class="stat"><div class="label">Alive Proxies</div><div class="val" style="color:var(--green)" id="stAlive">0</div></div>
+    <div class="stat"><div class="label">Avg Latency</div><div class="val" style="color:var(--cyan)" id="stLatency">0 ms</div></div>
+    <div class="stat"><div class="label">Active Connections</div><div class="val" id="stActive">0</div></div>
+    <div class="stat"><div class="label">Routed OK / Fail</div><div class="val" id="stRouted">0 / 0</div></div>
+  </div>
+
+  <!-- TAB: POOL -->
+  <section id="tab-pool">
+    <div class="toolbar">
+      <input id="fSearch" placeholder="Search IP, ASN, source..." oninput="loadProxies()" style="min-width:220px"/>
+      <select id="fProto" onchange="loadProxies()">
+        <option value="">All Protocols</option>
+        <option value="Http">HTTP</option>
+        <option value="Https">HTTPS</option>
+        <option value="Socks5">SOCKS5</option>
+        <option value="Socks4">SOCKS4</option>
+      </select>
+      <label style="font-size:13px;display:flex;align-items:center;gap:5px;">
+        <input type="checkbox" id="fAlive" onchange="loadProxies()"/> Alive Only
+      </label>
+      <button class="btn primary" onclick="checkAll(false)">✔ Check All</button>
+      <button class="btn" onclick="checkAll(true)">Check Unchecked</button>
+      <button class="btn amber" onclick="cleanDead()">🧹 Clean Dead</button>
+      <button class="btn" onclick="window.open('/api/proxies/export?format=txt')">📤 Export TXT</button>
+      <button class="btn" onclick="window.open('/api/proxies/export?format=json')">📤 Export JSON</button>
+    </div>
+
+    <div class="card" style="margin-bottom:14px">
+      <div style="display:flex;gap:8px;align-items:center">
+        <textarea id="importBox" rows="2" placeholder="Paste proxies (ip:port or socks5://user:pass@ip:port)..." style="flex:1"></textarea>
+        <select id="importProto">
+          <option value="Http">HTTP</option>
+          <option value="Socks5">SOCKS5</option>
+          <option value="Socks4">SOCKS4</option>
+        </select>
+        <button class="btn green" onclick="importProxies()">+ Import</button>
+      </div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th>Address</th><th>Protocol</th><th>Status</th><th>Latency</th><th>Score</th>
+          <th>Anonymity</th><th>Country / ASN</th><th>Source</th><th>Actions</th>
+        </tr>
+      </thead>
+      <tbody id="poolRows"></tbody>
+    </table>
+  </section>
+
+  <!-- TAB: FINDER -->
+  <section id="tab-finder" class="hidden">
+    <div class="toolbar">
+      <button class="btn green" onclick="runFinder(true)">🔍 Fetch Sources &amp; Auto-Check</button>
+      <button class="btn primary" onclick="runFinder(false)">Fetch Only</button>
+    </div>
+    <table>
+      <thead><tr><th>Name</th><th>Protocol</th><th>URL</th><th>Last Found</th><th>Enabled</th></tr></thead>
+      <tbody id="sourceRows"></tbody>
+    </table>
+  </section>
+
+  <!-- TAB: ROUTER -->
+  <section id="tab-router" class="hidden">
+    <div class="grid2" style="margin-bottom:16px">
+      <div class="card">
+        <h3 style="margin-top:0">Rotation Strategy</h3>
+        <div class="toolbar">
+          <select id="rStrategy">
+            <option value="BestScore">Best Score</option>
+            <option value="LeastLatency">Least Latency</option>
+            <option value="RoundRobin">Round Robin</option>
+            <option value="RandomWeighted">Random Weighted</option>
+            <option value="StickyDomain">Sticky Domain</option>
+          </select>
+          <button class="btn primary" onclick="saveStrategy()">Apply</button>
+        </div>
+        <div style="font-size:12.5px;color:var(--muted)">
+          Configure your browser/tool to use HTTP proxy <code>127.0.0.1:8888</code> or SOCKS5 <code>127.0.0.1:1080</code>.
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0">Add Routing Rule</h3>
+        <div class="toolbar">
+          <input id="ruleDomain" placeholder="Domain (*.google.com or *)" style="flex:1"/>
+          <input id="ruleCountry" placeholder="Country (US, DE)" style="width:120px"/>
+          <label style="font-size:12px"><input type="checkbox" id="ruleDirect"/> DIRECT</label>
+          <button class="btn green" onclick="addRule()">+ Add</button>
+        </div>
+        <div id="rulesList" style="font-size:12.5px;color:var(--muted)"></div>
+      </div>
+    </div>
+
+    <table>
+      <thead><tr><th>Time</th><th>Client</th><th>Target</th><th>Upstream</th><th>Status</th><th>Latency</th><th>Bytes</th></tr></thead>
+      <tbody id="logRows"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+function showTab(name, btn) {
+  document.querySelectorAll('main > section').forEach(s => s.classList.add('hidden'));
+  document.getElementById('tab-' + name).classList.remove('hidden');
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  if (name === 'finder') loadSources();
+  if (name === 'router') loadRouter();
+}
+
+async function api(url, opts) {
+  const r = await fetch(url, opts);
+  return r.ok ? r.json() : null;
+}
+
+async function refreshSummary() {
+  const s = await api('/api/summary');
+  if (!s) return;
+  document.getElementById('stTotal').textContent = s.total;
+  document.getElementById('stAlive').textContent = s.alive;
+  document.getElementById('stLatency').textContent = s.avgLatencyMs + ' ms';
+  document.getElementById('stActive').textContent = s.router.activeConnections;
+  document.getElementById('stRouted').textContent = `${s.router.successRequests} / ${s.router.failedRequests}`;
+  document.getElementById('hdrPorts').textContent = `HTTP :${s.router.httpPort} | SOCKS5 :${s.router.socksPort}`;
+  const rs = document.getElementById('hdrRouterState');
+  rs.textContent = s.router.isRunning ? 'Router Running' : 'Router Stopped';
+  rs.className = 'badge ' + (s.router.isRunning ? 'ok' : 'off');
+  const cb = document.getElementById('hdrCheckBadge');
+  cb.textContent = s.isChecking ? `Checking ${s.checkedCount}/${s.checkTotal}` : 'Idle';
+}
+
+async function loadProxies() {
+  const q = encodeURIComponent(document.getElementById('fSearch').value || '');
+  const proto = encodeURIComponent(document.getElementById('fProto').value || '');
+  const alive = document.getElementById('fAlive').checked;
+  const rows = await api(`/api/proxies?q=${q}&proto=${proto}&aliveOnly=${alive}`);
+  if (!rows) return;
+  const tbody = document.getElementById('poolRows');
+  tbody.innerHTML = rows.map(p => `
+    <tr>
+      <td><code>${p.address}</code> ${p.pinned ? '📌' : ''}</td>
+      <td><span class="pill proto">${p.protocol}</span></td>
+      <td><span class="pill ${p.isAlive ? 'alive' : 'dead'}">${p.isAlive ? 'Alive' : (p.isQuarantined ? 'Quarantined' : 'Dead')}</span></td>
+      <td>${p.latencyMs} ms</td>
+      <td><b>${p.score}</b></td>
+      <td>${p.anonymity}</td>
+      <td>${p.countryCode || ''} ${p.country || ''} <span style="color:var(--muted)">${p.asn || ''}</span></td>
+      <td>${p.source}</td>
+      <td>
+        <button class="btn" onclick="checkOne('${p.id}')">Test</button>
+        <button class="btn" onclick="pinOne('${p.id}')">📌</button>
+        <button class="btn red" onclick="delOne('${p.id}')">✕</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
+async function importProxies() {
+  const text = document.getElementById('importBox').value;
+  const protocol = document.getElementById('importProto').value;
+  const res = await api('/api/proxies/import', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text, protocol }) });
+  if (res) { document.getElementById('importBox').value = ''; loadProxies(); refreshSummary(); }
+}
+async function checkAll(onlyUnchecked) { await api(`/api/proxies/check-all?onlyUnchecked=${onlyUnchecked}`, { method:'POST' }); refreshSummary(); }
+async function checkOne(id) { await api(`/api/proxies/check-one?id=${encodeURIComponent(id)}`, { method:'POST' }); loadProxies(); }
+async function pinOne(id) { await api(`/api/proxies/pin?id=${encodeURIComponent(id)}`, { method:'POST' }); loadProxies(); }
+async function delOne(id) { await api(`/api/proxies?id=${encodeURIComponent(id)}`, { method:'DELETE' }); loadProxies(); refreshSummary(); }
+async function cleanDead() { await api('/api/proxies/clean-dead', { method:'POST' }); loadProxies(); refreshSummary(); }
+async function toggleRouter() { await api('/api/router/toggle', { method:'POST' }); refreshSummary(); }
+
+async function loadSources() {
+  const list = await api('/api/sources');
+  if (!list) return;
+  document.getElementById('sourceRows').innerHTML = list.map(s => `
+    <tr><td><b>${s.name}</b></td><td><span class="pill proto">${s.defaultProtocol}</span></td>
+    <td><code>${s.url}</code></td><td>${s.lastFoundCount}</td><td>${s.enabled ? '✅' : '❌'}</td></tr>
+  `).join('');
+}
+async function runFinder(autoCheck) { await api(`/api/finder/run?autoCheck=${autoCheck}`, { method:'POST' }); loadSources(); loadProxies(); refreshSummary(); }
+
+async function loadRouter() {
+  const r = await api('/api/router');
+  if (!r) return;
+  document.getElementById('rStrategy').value = r.config.strategy;
+  document.getElementById('rulesList').innerHTML = (r.config.rules || []).map(ru =>
+    `<div><code>${ru.domainPattern}</code> → ${ru.direct ? 'DIRECT' : (ru.countryCode || 'ANY')} <button class="btn red" style="padding:2px 6px" onclick="delRule('${ru.id}')">✕</button></div>`
+  ).join('') || 'No custom rules.';
+  document.getElementById('logRows').innerHTML = (r.stats.recentLogs || []).map(l => `
+    <tr><td>${new Date(l.timestampUtc).toLocaleTimeString()}</td><td>${l.clientProtocol}</td>
+    <td><code>${l.targetHost}</code></td><td><code>${l.upstreamProxy}</code></td>
+    <td><span class="pill ${l.success ? 'alive' : 'dead'}">${l.success ? 'OK' : 'FAIL'}</span></td>
+    <td>${l.latencyMs} ms</td><td>${l.bytesTransferred} B</td></tr>
+  `).join('');
+}
+async function saveStrategy() { await api('/api/router/strategy?strategy=' + document.getElementById('rStrategy').value, { method:'POST' }); refreshSummary(); }
+async function addRule() {
+  await api('/api/router/rules', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ domainPattern: document.getElementById('ruleDomain').value || '*', countryCode: document.getElementById('ruleCountry').value || null, direct: document.getElementById('ruleDirect').checked }) });
+  loadRouter();
+}
+async function delRule(id) { await api('/api/router/rules/' + id, { method:'DELETE' }); loadRouter(); }
+
+refreshSummary(); loadProxies();
+setInterval(() => { refreshSummary(); if (!document.getElementById('tab-router').classList.contains('hidden')) loadRouter(); }, 2500);
+</script>
+</body>
+</html>

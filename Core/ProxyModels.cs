@@ -1,0 +1,143 @@
+using System.Text.Json.Serialization;
+
+namespace CheckProxy.Core;
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ProxyProtocol
+{
+    Http,
+    Https,
+    Socks4,
+    Socks5
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum AnonymityLevel
+{
+    Unknown,
+    Transparent,
+    Anonymous,
+    Elite
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum RotationStrategy
+{
+    BestScore,
+    LeastLatency,
+    RoundRobin,
+    RandomWeighted,
+    StickyDomain
+}
+
+public class ProxyEntry
+{
+    public string Id => $"{Protocol.ToString().ToLowerInvariant()}://{Host}:{Port}";
+    public string Host { get; set; } = string.Empty;
+    public int Port { get; set; }
+    public ProxyProtocol Protocol { get; set; } = ProxyProtocol.Http;
+    public string? Username { get; set; }
+    public string? Password { get; set; }
+
+    public AnonymityLevel Anonymity { get; set; } = AnonymityLevel.Unknown;
+    public string Country { get; set; } = string.Empty;
+    public string CountryCode { get; set; } = string.Empty;
+    public string Asn { get; set; } = string.Empty;
+    public string OutgoingIp { get; set; } = string.Empty;
+
+    public bool IsAlive { get; set; }
+    public int LatencyMs { get; set; }
+    public double Score { get; set; }
+    public int SuccessCount { get; set; }
+    public int FailCount { get; set; }
+    public int ConsecutiveFails { get; set; }
+    public bool IsQuarantined { get; set; }
+    public bool Pinned { get; set; }
+    public string Source { get; set; } = "manual";
+    public string AdditionalHeaders { get; set; } = string.Empty;
+    public string LastError { get; set; } = string.Empty;
+    public DateTime AddedUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? LastCheckedUtc { get; set; }
+
+    public string Address => $"{Host}:{Port}";
+    public string UriString => string.IsNullOrWhiteSpace(Username)
+        ? $"{Protocol.ToString().ToLowerInvariant()}://{Host}:{Port}"
+        : $"{Protocol.ToString().ToLowerInvariant()}://{Username}:{Password}@{Host}:{Port}";
+
+    public void RecalculateScore()
+    {
+        if (!IsAlive || IsQuarantined)
+        {
+            Score = 0;
+            return;
+        }
+
+        double latencyPart = LatencyMs <= 0 ? 15 : Math.Max(0, 45.0 - (LatencyMs / 100.0));
+        int total = SuccessCount + FailCount;
+        double reliabilityPart = total == 0 ? 25.0 : (SuccessCount / (double)total) * 35.0;
+        double anonPart = Anonymity switch
+        {
+            AnonymityLevel.Elite => 20.0,
+            AnonymityLevel.Anonymous => 12.0,
+            AnonymityLevel.Transparent => 4.0,
+            _ => 5.0
+        };
+
+        Score = Math.Round(Math.Clamp(latencyPart + reliabilityPart + anonPart, 1, 100), 1);
+    }
+}
+
+public class ProxySourceConfig
+{
+    public string Name { get; set; } = string.Empty;
+    public string Url { get; set; } = string.Empty;
+    public ProxyProtocol DefaultProtocol { get; set; } = ProxyProtocol.Http;
+    public bool Enabled { get; set; } = true;
+    public DateTime? LastFetchedUtc { get; set; }
+    public int LastFoundCount { get; set; }
+}
+
+public class RoutingRule
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string DomainPattern { get; set; } = "*";
+    public string? CountryCode { get; set; }
+    public ProxyProtocol? Protocol { get; set; }
+    public AnonymityLevel MinAnonymity { get; set; } = AnonymityLevel.Unknown;
+    public bool Direct { get; set; }
+    public bool Enabled { get; set; } = true;
+}
+
+public class RouterConfig
+{
+    public bool Enabled { get; set; } = true;
+    public int HttpPort { get; set; } = 8888;
+    public int SocksPort { get; set; } = 1080;
+    public bool AllowLan { get; set; } = false;
+    public RotationStrategy Strategy { get; set; } = RotationStrategy.BestScore;
+    public int StickySeconds { get; set; } = 120;
+    public int MaxRetries { get; set; } = 3;
+    public List<RoutingRule> Rules { get; set; } = new();
+}
+
+public class RouterRequestLog
+{
+    public DateTime TimestampUtc { get; set; } = DateTime.UtcNow;
+    public string ClientProtocol { get; set; } = "HTTP";
+    public string TargetHost { get; set; } = string.Empty;
+    public string UpstreamProxy { get; set; } = "DIRECT";
+    public bool Success { get; set; }
+    public int LatencyMs { get; set; }
+    public long BytesTransferred { get; set; }
+    public string Error { get; set; } = string.Empty;
+}
+
+public class PoolSettings
+{
+    public int CheckConcurrency { get; set; } = 60;
+    public int CheckTimeoutMs { get; set; } = 5000;
+    public int AutoFindIntervalMinutes { get; set; } = 30;
+    public int HealthCheckIntervalMinutes { get; set; } = 10;
+    public int QuarantineAfterFails { get; set; } = 3;
+    public string TestUrl { get; set; } = "http://httpbin.org/headers";
+}

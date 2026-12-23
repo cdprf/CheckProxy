@@ -1,0 +1,257 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace CheckProxy.Core;
+
+public class ProxyPoolState
+{
+    public List<ProxyEntry> Proxies { get; set; } = new();
+    public List<ProxySourceConfig> Sources { get; set; } = new();
+    public RouterConfig Router { get; set; } = new();
+    public PoolSettings Settings { get; set; } = new();
+}
+
+public class ProxyPool
+{
+    private readonly string _dataFilePath;
+    private readonly ConcurrentDictionary<string, ProxyEntry> _proxies = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, (string ProxyId, DateTime ExpiresUtc)> _stickyMap = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _saveLock = new();
+    private int _roundRobinIndex;
+
+    public List<ProxySourceConfig> Sources { get; private set; } = new();
+    public RouterConfig Router { get; private set; } = new();
+    public PoolSettings Settings { get; private set; } = new();
+
+    public event Action? PoolChanged;
+
+    public ProxyPool(string? dataDir = null)
+    {
+        var dir = dataDir ?? Path.Combine(AppContext.BaseDirectory, "data");
+        Directory.CreateDirectory(dir);
+        _dataFilePath = Path.Combine(dir, "pool.json");
+        Load();
+    }
+
+    public void Load()
+    {
+        if (File.Exists(_dataFilePath))
+        {
+            try
+            {
+                var json = File.ReadAllText(_dataFilePath);
+                var state = JsonSerializer.Deserialize<ProxyPoolState>(json);
+                if (state != null)
+                {
+                    _proxies.Clear();
+                    foreach (var p in state.Proxies)
+                        _proxies[p.Id] = p;
+                    Sources = state.Sources.Count > 0 ? state.Sources : ProxyFinder.GetDefaultSources();
+                    Router = state.Router ?? new RouterConfig();
+                    Settings = state.Settings ?? new PoolSettings();
+                    return;
+                }
+            }
+            catch { }
+        }
+
+        Sources = ProxyFinder.GetDefaultSources();
+        Router = new RouterConfig();
+        Settings = new PoolSettings();
+    }
+
+    public void Save()
+    {
+        lock (_saveLock)
+        {
+            try
+            {
+                var state = new ProxyPoolState
+                {
+                    Proxies = _proxies.Values.ToList(),
+                    Sources = Sources,
+                    Router = Router,
+                    Settings = Settings
+                };
+                var json = JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true });
+                var tmp = _dataFilePath + ".tmp";
+                File.WriteAllText(tmp, json);
+                File.Move(tmp, _dataFilePath, overwrite: true);
+            }
+            catch { }
+        }
+    }
+
+    public IReadOnlyCollection<ProxyEntry> GetAll() => _proxies.Values.ToList();
+
+    public IReadOnlyList<ProxyEntry> GetAlive() =>
+        _proxies.Values.Where(p => p.IsAlive && !p.IsQuarantined)
+            .OrderByDescending(p => p.Pinned)
+            .ThenByDescending(p => p.Score)
+            .ThenBy(p => p.LatencyMs)
+            .ToList();
+
+    public int UpsertRange(IEnumerable<ProxyEntry> entries, bool preserveStats = true)
+    {
+        int added = 0;
+        foreach (var e in entries)
+        {
+            if (_proxies.TryGetValue(e.Id, out var existing))
+            {
+                if (preserveStats && e.LastCheckedUtc == null)
+                    continue;
+                e.Pinned = existing.Pinned;
+                e.AddedUtc = existing.AddedUtc;
+                _proxies[e.Id] = e;
+            }
+            else
+            {
+                _proxies[e.Id] = e;
+                added++;
+            }
+        }
+        Save();
+        PoolChanged?.Invoke();
+        return added;
+    }
+
+    public bool Remove(string id)
+    {
+        bool removed = _proxies.TryRemove(id, out _);
+        if (removed)
+        {
+            Save();
+            PoolChanged?.Invoke();
+        }
+        return removed;
+    }
+
+    public int RemoveDead()
+    {
+        var deadIds = _proxies.Values.Where(p => !p.IsAlive && p.LastCheckedUtc != null && !p.Pinned).Select(p => p.Id).ToList();
+        int count = 0;
+        foreach (var id in deadIds)
+        {
+            if (_proxies.TryRemove(id, out _)) count++;
+        }
+        if (count > 0)
+        {
+            Save();
+            PoolChanged?.Invoke();
+        }
+        return count;
+    }
+
+    public void RecordRouterOutcome(string proxyId, bool success, int latencyMs, string? error = null)
+    {
+        if (!_proxies.TryGetValue(proxyId, out var p)) return;
+
+        if (success)
+        {
+            p.IsAlive = true;
+            p.SuccessCount++;
+            p.ConsecutiveFails = 0;
+            p.IsQuarantined = false;
+            if (latencyMs > 0)
+                p.LatencyMs = p.LatencyMs == 0 ? latencyMs : (int)(p.LatencyMs * 0.6 + latencyMs * 0.4);
+            p.LastError = "";
+        }
+        else
+        {
+            p.FailCount++;
+            p.ConsecutiveFails++;
+            p.LastError = error ?? "Route failed";
+            if (p.ConsecutiveFails >= Settings.QuarantineAfterFails)
+            {
+                p.IsQuarantined = true;
+                p.IsAlive = false;
+            }
+        }
+        p.LastCheckedUtc = DateTime.UtcNow;
+        p.RecalculateScore();
+        PoolChanged?.Invoke();
+    }
+
+    public (bool UseDirect, ProxyEntry? Selected) SelectProxyForTarget(
+        string targetHost,
+        HashSet<string>? excludeIds = null,
+        ProxyProtocol? requiredProtocol = null)
+    {
+        // 1. Evaluate routing rules
+        var matchedRule = Router.Rules
+            .Where(r => r.Enabled)
+            .FirstOrDefault(r => WildcardMatch(targetHost, r.DomainPattern));
+
+        if (matchedRule != null && matchedRule.Direct)
+            return (true, null);
+
+        var candidates = _proxies.Values
+            .Where(p => p.IsAlive && !p.IsQuarantined)
+            .Where(p => excludeIds == null || !excludeIds.Contains(p.Id))
+            .AsEnumerable();
+
+        if (requiredProtocol.HasValue)
+            candidates = candidates.Where(p => p.Protocol == requiredProtocol.Value);
+
+        if (matchedRule != null)
+        {
+            if (!string.IsNullOrWhiteSpace(matchedRule.CountryCode))
+                candidates = candidates.Where(p => p.CountryCode.Equals(matchedRule.CountryCode, StringComparison.OrdinalIgnoreCase));
+            if (matchedRule.Protocol.HasValue)
+                candidates = candidates.Where(p => p.Protocol == matchedRule.Protocol.Value);
+            if (matchedRule.MinAnonymity != AnonymityLevel.Unknown)
+                candidates = candidates.Where(p => p.Anonymity >= matchedRule.MinAnonymity);
+        }
+
+        var list = candidates.ToList();
+        if (list.Count == 0)
+            return (false, null);
+
+        // 2. Sticky session check
+        if (Router.Strategy == RotationStrategy.StickyDomain && !string.IsNullOrWhiteSpace(targetHost))
+        {
+            if (_stickyMap.TryGetValue(targetHost, out var sticky) && sticky.ExpiresUtc > DateTime.UtcNow)
+            {
+                var found = list.FirstOrDefault(p => p.Id.Equals(sticky.ProxyId, StringComparison.OrdinalIgnoreCase));
+                if (found != null)
+                    return (false, found);
+            }
+        }
+
+        ProxyEntry chosen = Router.Strategy switch
+        {
+            RotationStrategy.LeastLatency => list.OrderBy(p => p.LatencyMs <= 0 ? 99999 : p.LatencyMs).First(),
+            RotationStrategy.RoundRobin => list[Math.Abs(Interlocked.Increment(ref _roundRobinIndex)) % list.Count],
+            RotationStrategy.RandomWeighted => PickWeightedRandom(list),
+            _ => list.OrderByDescending(p => p.Pinned).ThenByDescending(p => p.Score).ThenBy(p => p.LatencyMs).First()
+        };
+
+        if (Router.Strategy == RotationStrategy.StickyDomain && !string.IsNullOrWhiteSpace(targetHost))
+        {
+            _stickyMap[targetHost] = (chosen.Id, DateTime.UtcNow.AddSeconds(Math.Max(10, Router.StickySeconds)));
+        }
+
+        return (false, chosen);
+    }
+
+    private static ProxyEntry PickWeightedRandom(List<ProxyEntry> list)
+    {
+        double totalWeight = list.Sum(p => Math.Max(1, p.Score));
+        double r = Random.Shared.NextDouble() * totalWeight;
+        double acc = 0;
+        foreach (var item in list)
+        {
+            acc += Math.Max(1, item.Score);
+            if (r <= acc) return item;
+        }
+        return list[0];
+    }
+
+    private static bool WildcardMatch(string input, string pattern)
+    {
+        if (string.IsNullOrWhiteSpace(pattern) || pattern == "*") return true;
+        var regex = "^" + Regex.Escape(pattern).Replace("\\*", ".*").Replace("\\?", ".") + "$";
+        return Regex.IsMatch(input ?? "", regex, RegexOptions.IgnoreCase);
+    }
+}

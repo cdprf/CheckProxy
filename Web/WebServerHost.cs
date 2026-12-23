@@ -1,0 +1,266 @@
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using CheckProxy.Core;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+
+namespace CheckProxy.Web;
+
+public class WebServerHost
+{
+    private readonly ProxyPool _pool;
+    private readonly ProxyCheckerService _checker;
+    private readonly ProxyRouter _router;
+    private WebApplication? _app;
+    private int _isCheckingBatch;
+
+    public bool IsChecking => Volatile.Read(ref _isCheckingBatch) == 1;
+    public int CheckedCount { get; private set; }
+    public int CheckTotal { get; private set; }
+
+    public WebServerHost(ProxyPool pool, ProxyCheckerService checker, ProxyRouter router)
+    {
+        _pool = pool;
+        _checker = checker;
+        _router = router;
+    }
+
+    public async Task StartAsync(int port, bool allowLan, CancellationToken ct)
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        var hostIp = allowLan ? "0.0.0.0" : "127.0.0.1";
+        builder.WebHost.UseUrls($"http://{hostIp}:{port}");
+
+        _app = builder.Build();
+
+        // Embedded index.html
+        _app.MapGet("/", async ctx =>
+        {
+            ctx.Response.ContentType = "text/html; charset=utf-8";
+            await ctx.Response.WriteAsync(LoadEmbeddedIndexHtml(), ct);
+        });
+
+        // Summary & stats
+        _app.MapGet("/api/summary", () =>
+        {
+            var all = _pool.GetAll();
+            var alive = all.Where(p => p.IsAlive && !p.IsQuarantined).ToList();
+            return Results.Ok(new
+            {
+                Total = all.Count,
+                Alive = alive.Count,
+                Quarantined = all.Count(p => p.IsQuarantined),
+                AvgLatencyMs = alive.Count > 0 ? (int)alive.Average(p => p.LatencyMs) : 0,
+                IsChecking,
+                CheckedCount,
+                CheckTotal,
+                Router = _router.GetStats(),
+                Settings = _pool.Settings
+            });
+        });
+
+        // Proxies CRUD & operations
+        _app.MapGet("/api/proxies", (string? q, string? proto, string? country, bool? aliveOnly) =>
+        {
+            var seq = _pool.GetAll().AsEnumerable();
+            if (aliveOnly == true) seq = seq.Where(p => p.IsAlive && !p.IsQuarantined);
+            if (!string.IsNullOrWhiteSpace(proto) && Enum.TryParse<ProxyProtocol>(proto, true, out var pr))
+                seq = seq.Where(p => p.Protocol == pr);
+            if (!string.IsNullOrWhiteSpace(country))
+                seq = seq.Where(p => p.CountryCode.Equals(country, StringComparison.OrdinalIgnoreCase) ||
+                                     p.Country.Contains(country, StringComparison.OrdinalIgnoreCase));
+            if (!string.IsNullOrWhiteSpace(q))
+                seq = seq.Where(p => p.Address.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                                     p.Source.Contains(q, StringComparison.OrdinalIgnoreCase) ||
+                                     p.Asn.Contains(q, StringComparison.OrdinalIgnoreCase));
+
+            return Results.Ok(seq
+                .OrderByDescending(p => p.IsAlive)
+                .ThenByDescending(p => p.Pinned)
+                .ThenByDescending(p => p.Score)
+                .ThenBy(p => p.LatencyMs)
+                .Take(500)
+                .ToList());
+        });
+
+        _app.MapPost("/api/proxies/import", async (HttpRequest req) =>
+        {
+            using var doc = await JsonDocument.ParseAsync(req.Body);
+            var text = doc.RootElement.TryGetProperty("text", out var t) ? (t.GetString() ?? "") : "";
+            var protoStr = doc.RootElement.TryGetProperty("protocol", out var p) ? (p.GetString() ?? "Http") : "Http";
+            Enum.TryParse<ProxyProtocol>(protoStr, true, out var proto);
+
+            var parsed = ProxyFinder.ParseText(text, proto, "web-import");
+            int added = _pool.UpsertRange(parsed);
+            return Results.Ok(new { Parsed = parsed.Count, Added = added });
+        });
+
+        _app.MapPost("/api/proxies/check-all", (bool? onlyUnchecked) =>
+        {
+            if (Interlocked.CompareExchange(ref _isCheckingBatch, 1, 0) != 0)
+                return Results.Conflict(new { Message = "Check already in progress" });
+
+            var targets = (onlyUnchecked == true
+                ? _pool.GetAll().Where(p => p.LastCheckedUtc == null)
+                : _pool.GetAll()).ToList();
+
+            CheckedCount = 0;
+            CheckTotal = targets.Count;
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await _checker.CheckBatchAsync(
+                        targets,
+                        _pool.Settings.CheckConcurrency,
+                        _pool.Settings.CheckTimeoutMs,
+                        _pool.Settings.TestUrl,
+                        (checkedItem, done, total) =>
+                        {
+                            CheckedCount = done;
+                            _pool.UpsertRange(new[] { checkedItem }, preserveStats: false);
+                        });
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _isCheckingBatch, 0);
+                }
+            });
+
+            return Results.Ok(new { Started = true, Total = targets.Count });
+        });
+
+        _app.MapPost("/api/proxies/check-one", async (string id) =>
+        {
+            var match = _pool.GetAll().FirstOrDefault(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (match == null) return Results.NotFound();
+            var res = await _checker.CheckAsync(match, _pool.Settings.CheckTimeoutMs, _pool.Settings.TestUrl);
+            _pool.UpsertRange(new[] { res }, preserveStats: false);
+            return Results.Ok(res);
+        });
+
+        _app.MapPost("/api/proxies/pin", (string id) =>
+        {
+            var match = _pool.GetAll().FirstOrDefault(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (match == null) return Results.NotFound();
+            match.Pinned = !match.Pinned;
+            _pool.Save();
+            return Results.Ok(match);
+        });
+
+        _app.MapDelete("/api/proxies", (string id) =>
+        {
+            return _pool.Remove(id) ? Results.Ok() : Results.NotFound();
+        });
+
+        _app.MapPost("/api/proxies/clean-dead", () =>
+        {
+            int removed = _pool.RemoveDead();
+            return Results.Ok(new { Removed = removed });
+        });
+
+        _app.MapGet("/api/proxies/export", (string? format) =>
+        {
+            var alive = _pool.GetAlive();
+            if (string.Equals(format, "json", StringComparison.OrdinalIgnoreCase))
+                return Results.Json(alive);
+
+            var sb = new StringBuilder();
+            foreach (var p in alive) sb.AppendLine(p.UriString);
+            return Results.Text(sb.ToString(), "text/plain");
+        });
+
+        // Finder & Sources
+        _app.MapGet("/api/sources", () => Results.Ok(_pool.Sources));
+
+        _app.MapPost("/api/sources", async (HttpRequest req) =>
+        {
+            var src = await JsonSerializer.DeserializeAsync<ProxySourceConfig>(req.Body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (src == null || string.IsNullOrWhiteSpace(src.Url)) return Results.BadRequest();
+            _pool.Sources.Add(src);
+            _pool.Save();
+            return Results.Ok(_pool.Sources);
+        });
+
+        _app.MapPost("/api/finder/run", async (bool? autoCheck) =>
+        {
+            var found = await ProxyFinder.FetchFromSourcesAsync(_pool.Sources);
+            int added = _pool.UpsertRange(found);
+            if (autoCheck == true && added > 0 && Interlocked.CompareExchange(ref _isCheckingBatch, 1, 0) == 0)
+            {
+                var uncheckedItems = _pool.GetAll().Where(p => p.LastCheckedUtc == null).ToList();
+                CheckedCount = 0;
+                CheckTotal = uncheckedItems.Count;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await _checker.CheckBatchAsync(uncheckedItems, _pool.Settings.CheckConcurrency,
+                            _pool.Settings.CheckTimeoutMs, _pool.Settings.TestUrl,
+                            (item, done, _) => { CheckedCount = done; _pool.UpsertRange(new[] { item }, false); });
+                    }
+                    finally { Interlocked.Exchange(ref _isCheckingBatch, 0); }
+                });
+            }
+            return Results.Ok(new { Found = found.Count, Added = added });
+        });
+
+        // Router & Rules
+        _app.MapGet("/api/router", () => Results.Ok(new { Config = _pool.Router, Stats = _router.GetStats() }));
+
+        _app.MapPost("/api/router/toggle", () =>
+        {
+            if (_router.IsRunning) _router.Stop();
+            else _router.Start();
+            return Results.Ok(new { _router.IsRunning });
+        });
+
+        _app.MapPost("/api/router/strategy", (string strategy) =>
+        {
+            if (!Enum.TryParse<RotationStrategy>(strategy, true, out var st))
+                return Results.BadRequest();
+            _pool.Router.Strategy = st;
+            _pool.Save();
+            return Results.Ok(new { Strategy = st.ToString() });
+        });
+
+        _app.MapPost("/api/router/rules", async (HttpRequest req) =>
+        {
+            var rule = await JsonSerializer.DeserializeAsync<RoutingRule>(req.Body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (rule == null) return Results.BadRequest();
+            _pool.Router.Rules.Add(rule);
+            _pool.Save();
+            return Results.Ok(_pool.Router.Rules);
+        });
+
+        _app.MapDelete("/api/router/rules/{id}", (string id) =>
+        {
+            _pool.Router.Rules.RemoveAll(r => r.Id == id);
+            _pool.Save();
+            return Results.Ok(_pool.Router.Rules);
+        });
+
+        await _app.StartAsync(ct);
+    }
+
+    public async Task StopAsync()
+    {
+        if (_app != null)
+            await _app.StopAsync();
+    }
+
+    private static string LoadEmbeddedIndexHtml()
+    {
+        var asm = Assembly.GetExecutingAssembly();
+        var resName = asm.GetManifestResourceNames().FirstOrDefault(n => n.EndsWith("index.html", StringComparison.OrdinalIgnoreCase));
+        if (resName == null) return "<h1>CheckProxy Web UI resource missing</h1>";
+        using var stream = asm.GetManifestResourceStream(resName)!;
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+}
