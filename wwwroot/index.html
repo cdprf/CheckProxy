@@ -12,7 +12,7 @@
     --bg: #05080f;
     --bg-grid: rgba(148, 163, 184, 0.035);
     --surface: rgba(11, 16, 27, 0.9);
-    --surface-solid: #0b101b;
+    --sidebar-bg: rgba(8, 12, 21, 0.94);
     --elevated: #121a2b;
     --elevated-hover: #19243a;
     --border: rgba(148, 163, 184, 0.14);
@@ -23,15 +23,33 @@
     --mint-dim: rgba(16, 245, 160, 0.14);
     --cyan: #22d3ee;
     --cyan-dim: rgba(34, 211, 238, 0.14);
-    --blue: #38bdf8;
     --amber: #f59e0b;
     --amber-dim: rgba(245, 158, 11, 0.16);
     --red: #f43f5e;
     --red-dim: rgba(244, 63, 94, 0.16);
+    --input-bg: rgba(6, 10, 18, 0.92);
     --radius: 10px;
     --font-display: 'Space Grotesk', 'Segoe UI', system-ui, sans-serif;
     --font-sans: 'IBM Plex Sans', 'Segoe UI', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', 'Cascadia Code', Consolas, monospace;
+  }
+
+  body.light {
+    --bg: #eef2f7;
+    --bg-grid: rgba(15, 23, 42, 0.04);
+    --surface: rgba(255, 255, 255, 0.94);
+    --sidebar-bg: rgba(248, 250, 252, 0.96);
+    --elevated: #e2e8f0;
+    --elevated-hover: #cbd5e1;
+    --border: rgba(15, 23, 42, 0.12);
+    --border-strong: rgba(15, 23, 42, 0.24);
+    --text: #0f172a;
+    --muted: #475569;
+    --mint: #059669;
+    --mint-dim: rgba(5, 150, 105, 0.14);
+    --cyan: #0284c7;
+    --cyan-dim: rgba(2, 132, 199, 0.13);
+    --input-bg: #ffffff;
   }
 
   * { box-sizing: border-box; }
@@ -53,7 +71,7 @@
 
   code, pre, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
   code {
-    background: rgba(15, 23, 42, 0.85);
+    background: var(--input-bg);
     border: 1px solid var(--border);
     padding: 2px 6px;
     border-radius: 5px;
@@ -61,421 +79,207 @@
     color: var(--cyan);
   }
 
-  /* App Shell */
-  .shell {
-    display: grid;
-    grid-template-columns: 248px 1fr;
-    min-height: 100vh;
-  }
+  .shell { display: grid; grid-template-columns: 248px 1fr; min-height: 100vh; }
 
-  /* Tactical Sidebar */
   .sidebar {
-    background: rgba(8, 12, 21, 0.94);
+    background: var(--sidebar-bg);
     backdrop-filter: blur(14px);
     border-right: 1px solid var(--border);
-    padding: 20px 14px;
+    padding: 18px 14px;
     display: flex;
     flex-direction: column;
-    gap: 18px;
+    gap: 14px;
     position: sticky;
     top: 0;
     height: 100vh;
+    overflow-y: auto;
   }
 
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    padding: 4px 8px;
-  }
+  .brand { display: flex; align-items: center; gap: 11px; padding: 4px 8px; }
   .brand-mark {
-    width: 36px; height: 36px;
-    border-radius: 9px;
+    width: 36px; height: 36px; border-radius: 9px;
     background: linear-gradient(135deg, rgba(16, 245, 160, 0.2), rgba(34, 211, 238, 0.14));
     border: 1px solid rgba(16, 245, 160, 0.35);
-    display: grid; place-items: center;
-    color: var(--mint);
-    box-shadow: 0 0 20px rgba(16, 245, 160, 0.12);
-    flex-shrink: 0;
+    display: grid; place-items: center; color: var(--mint); flex-shrink: 0;
   }
-  .brand-title {
-    font-family: var(--font-display);
-    font-size: 17px;
-    font-weight: 700;
-    letter-spacing: -0.02em;
-    line-height: 1.1;
-  }
-  .brand-sub {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    color: var(--muted);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-  }
+  .brand-title { font-family: var(--font-display); font-size: 17px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+  .brand-sub { font-family: var(--font-mono); font-size: 10.5px; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; }
 
-  nav.side-nav {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
+  nav.side-nav { display: flex; flex-direction: column; gap: 4px; }
   nav.side-nav button {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    text-align: left;
-    background: transparent;
-    color: var(--muted);
-    border: 1px solid transparent;
-    border-radius: 8px;
-    padding: 10px 12px;
-    cursor: pointer;
-    font-family: var(--font-sans);
-    font-weight: 600;
-    font-size: 13.5px;
+    display: flex; align-items: center; gap: 10px; width: 100%; text-align: left;
+    background: transparent; color: var(--muted); border: 1px solid transparent; border-radius: 8px;
+    padding: 9px 12px; cursor: pointer; font-family: var(--font-sans); font-weight: 600; font-size: 13.5px;
     transition: all 160ms ease;
   }
   nav.side-nav button svg { width: 16px; height: 16px; flex-shrink: 0; opacity: 0.8; }
-  nav.side-nav button:hover {
-    color: var(--text);
-    background: rgba(255, 255, 255, 0.04);
-    border-color: var(--border);
-  }
+  nav.side-nav button:hover { color: var(--text); background: rgba(148, 163, 184, 0.08); border-color: var(--border); }
   nav.side-nav button.active {
     color: var(--mint);
-    background: linear-gradient(90deg, rgba(16, 245, 160, 0.13), rgba(16, 245, 160, 0.02));
+    background: linear-gradient(90deg, rgba(16, 245, 160, 0.14), rgba(16, 245, 160, 0.02));
     border-color: rgba(16, 245, 160, 0.3);
     box-shadow: inset 3px 0 0 var(--mint);
   }
   nav.side-nav button.active svg { opacity: 1; }
 
   .rail-panel {
-    margin-top: auto;
-    background: var(--elevated);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 9px;
+    margin-top: auto; background: var(--elevated); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 8px;
   }
   .rail-label {
-    font-family: var(--font-mono);
-    font-size: 10.5px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--muted);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
+    font-family: var(--font-mono); font-size: 10.5px; text-transform: uppercase;
+    letter-spacing: 0.08em; color: var(--muted); display: flex; justify-content: space-between; align-items: center;
   }
 
-  /* Workspace Area */
-  .workspace {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-  }
+  .workspace { display: flex; flex-direction: column; min-width: 0; }
 
   .topbar {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    gap: 12px;
-    padding: 14px 26px;
-    border-bottom: 1px solid var(--border);
-    background: rgba(8, 12, 21, 0.72);
-    backdrop-filter: blur(10px);
-    position: sticky;
-    top: 0;
-    z-index: 20;
+    display: flex; justify-content: space-between; align-items: center; gap: 12px;
+    padding: 12px 24px; border-bottom: 1px solid var(--border);
+    background: var(--sidebar-bg); backdrop-filter: blur(10px);
+    position: sticky; top: 0; z-index: 20;
   }
-  .topbar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .topbar-left, .topbar-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
   .badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 5px 11px;
-    border-radius: 6px;
-    font-family: var(--font-mono);
-    font-size: 11.5px;
-    font-weight: 600;
-    background: var(--elevated);
-    border: 1px solid var(--border);
-    color: var(--text);
+    display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 6px;
+    font-family: var(--font-mono); font-size: 11.5px; font-weight: 600;
+    background: var(--elevated); border: 1px solid var(--border); color: var(--text);
   }
-  .badge.ok {
-    background: var(--mint-dim);
-    border-color: rgba(16, 245, 160, 0.4);
-    color: var(--mint);
-  }
+  .badge.ok { background: var(--mint-dim); border-color: rgba(16, 245, 160, 0.4); color: var(--mint); }
   .badge.ok::before {
-    content: "";
-    width: 7px; height: 7px;
-    border-radius: 50%;
-    background: var(--mint);
-    box-shadow: 0 0 8px var(--mint);
-    animation: pulseDot 1.8s infinite;
+    content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--mint);
+    box-shadow: 0 0 8px var(--mint); animation: pulseDot 1.8s infinite;
   }
-  .badge.off {
-    background: var(--red-dim);
-    border-color: rgba(244, 63, 94, 0.4);
-    color: #fda4af;
-  }
+  .badge.off { background: var(--red-dim); border-color: rgba(244, 63, 94, 0.4); color: var(--red); }
 
-  @keyframes pulseDot {
-    0%, 100% { opacity: 1; transform: scale(1); }
-    50% { opacity: 0.45; transform: scale(0.85); }
-  }
+  @keyframes pulseDot { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.45; transform: scale(0.85); } }
 
-  main {
-    padding: 22px 26px 36px;
-    max-width: 1480px;
-    width: 100%;
-    margin: 0 auto;
-  }
+  main { padding: 20px 24px 36px; max-width: 1520px; width: 100%; margin: 0 auto; }
 
-  /* Telemetry KPI Strip */
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
-    gap: 12px;
-    margin-bottom: 22px;
-  }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 12px; margin-bottom: 20px; }
   .stat {
-    position: relative;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 14px 16px 14px 18px;
-    overflow: hidden;
+    position: relative; background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 13px 15px 13px 18px; overflow: hidden;
     transition: border-color 180ms ease, transform 180ms ease;
   }
-  .stat::before {
-    content: "";
-    position: absolute;
-    left: 0; top: 10px; bottom: 10px;
-    width: 3px;
-    border-radius: 0 3px 3px 0;
-    background: var(--cyan);
-  }
+  .stat::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 3px; border-radius: 0 3px 3px 0; background: var(--cyan); }
   .stat.mint::before { background: var(--mint); }
   .stat.amber::before { background: var(--amber); }
   .stat:hover { border-color: var(--border-strong); transform: translateY(-1px); }
-  .stat .label {
-    font-family: var(--font-mono);
-    color: var(--muted);
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    margin-bottom: 6px;
-  }
-  .stat .val {
-    font-family: var(--font-display);
-    font-size: 24px;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    letter-spacing: -0.02em;
-  }
+  .stat .label { font-family: var(--font-mono); color: var(--muted); font-size: 10.8px; text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 5px; }
+  .stat .val { font-family: var(--font-display); font-size: 23px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
-  /* Controls & Cards */
   .card {
-    background: var(--surface);
-    backdrop-filter: blur(10px);
-    border: 1px solid var(--border);
-    border-top: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: var(--radius);
-    padding: 16px 18px;
+    background: var(--surface); backdrop-filter: blur(10px);
+    border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px;
   }
-  .card h3 {
-    font-family: var(--font-display);
-    font-size: 15px;
-    font-weight: 600;
-    letter-spacing: -0.01em;
-    margin: 0 0 12px 0;
-    color: #e2e8f0;
-  }
+  .card h3 { font-family: var(--font-display); font-size: 15px; font-weight: 600; margin: 0 0 10px 0; }
+  .hint { font-size: 11.5px; color: var(--muted); margin-top: 3px; line-height: 1.35; }
+  .field-label { font-size: 12px; font-weight: 600; color: var(--text); margin-bottom: 4px; }
 
-  .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-bottom: 14px;
-    align-items: center;
-  }
+  .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; align-items: center; }
 
   input, select, textarea {
-    background: rgba(6, 10, 18, 0.92);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 8px 11px;
-    font-size: 13px;
-    font-family: var(--font-sans);
+    background: var(--input-bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 8px 10px; font-size: 13px; font-family: var(--font-sans);
     transition: border-color 150ms ease, box-shadow 150ms ease;
   }
-  input:focus, select:focus, textarea:focus {
-    outline: none;
-    border-color: var(--cyan);
-    box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.18);
-  }
-  input::placeholder, textarea::placeholder { color: #64748b; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(34, 211, 238, 0.18); }
 
   button.btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    background: var(--elevated);
-    color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 8px 13px;
-    font-size: 12.5px;
-    font-weight: 600;
-    font-family: var(--font-sans);
-    cursor: pointer;
-    transition: all 150ms ease;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    background: var(--elevated); color: var(--text); border: 1px solid var(--border);
+    border-radius: 7px; padding: 7px 12px; font-size: 12.5px; font-weight: 600;
+    font-family: var(--font-sans); cursor: pointer; transition: all 150ms ease;
   }
   button.btn svg { width: 14px; height: 14px; flex-shrink: 0; }
   button.btn:hover { background: var(--elevated-hover); border-color: var(--border-strong); }
-  button.btn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
-  button.primary {
-    background: linear-gradient(135deg, #0ea5e9, #0284c7);
-    border-color: rgba(56, 189, 248, 0.5);
-    color: #fff;
-  }
-  button.primary:hover { filter: brightness(1.08); }
-  button.green {
-    background: linear-gradient(135deg, #10f5a0, #059669);
-    border-color: rgba(16, 245, 160, 0.45);
-    color: #032215;
-  }
-  button.green:hover { filter: brightness(1.06); }
-  button.amber {
-    background: linear-gradient(135deg, #fbbf24, #d97706);
-    border-color: rgba(245, 158, 11, 0.5);
-    color: #111827;
-  }
-  button.red {
-    background: rgba(244, 63, 94, 0.16);
-    border-color: rgba(244, 63, 94, 0.4);
-    color: #fda4af;
-  }
-  button.red:hover { background: rgba(244, 63, 94, 0.28); color: #fff; }
+  button.primary { background: linear-gradient(135deg, #0ea5e9, #0284c7); border-color: rgba(56, 189, 248, 0.5); color: #fff; }
+  button.green { background: linear-gradient(135deg, #10f5a0, #059669); border-color: rgba(16, 245, 160, 0.45); color: #032215; }
+  button.amber { background: linear-gradient(135deg, #fbbf24, #d97706); border-color: rgba(245, 158, 11, 0.5); color: #111827; }
+  button.red { background: var(--red-dim); border-color: rgba(244, 63, 94, 0.4); color: var(--red); }
 
-  /* Data Tables */
-  .table-wrap {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    overflow-x: auto;
-  }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 12.8px;
-  }
-  th, td {
-    padding: 10px 13px;
-    text-align: left;
-    border-bottom: 1px solid rgba(148, 163, 184, 0.08);
-    vertical-align: middle;
-  }
+  .table-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.8px; }
+  th, td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  body.compact th, body.compact td { padding: 5px 8px; font-size: 12px; }
   th {
-    background: rgba(18, 26, 43, 0.95);
-    color: #94a3b8;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    font-weight: 600;
-    position: sticky;
-    top: 0;
+    background: var(--elevated); color: var(--muted); font-family: var(--font-mono);
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 600; position: sticky; top: 0;
   }
-  tbody tr { transition: background 120ms ease; }
-  tbody tr:hover { background: rgba(34, 211, 238, 0.045); }
+  tbody tr:hover { background: rgba(34, 211, 238, 0.05); }
 
-  .pill {
-    display: inline-block;
-    padding: 2px 8px;
-    border-radius: 5px;
-    font-family: var(--font-mono);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-  }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 5px; font-family: var(--font-mono); font-size: 11px; font-weight: 600; }
   .pill.alive { background: var(--mint-dim); color: var(--mint); border: 1px solid rgba(16, 245, 160, 0.3); }
-  .pill.dead { background: var(--red-dim); color: #fda4af; border: 1px solid rgba(244, 63, 94, 0.3); }
+  .pill.dead { background: var(--red-dim); color: var(--red); border: 1px solid rgba(244, 63, 94, 0.3); }
   .pill.proto { background: var(--cyan-dim); color: var(--cyan); border: 1px solid rgba(34, 211, 238, 0.28); }
-  .pill.mobile { background: rgba(168, 85, 247, 0.16); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.35); }
+  .pill.mobile { background: rgba(168, 85, 247, 0.16); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35); }
   .pill.res { background: var(--mint-dim); color: var(--mint); border: 1px solid rgba(16, 245, 160, 0.35); }
-  .pill.dc { background: var(--amber-dim); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.35); }
+  .pill.dc { background: var(--amber-dim); color: var(--amber); border: 1px solid rgba(245, 158, 11, 0.35); }
 
   .hidden { display: none !important; }
   .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .matrix-cell { cursor: pointer; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--elevated); transition: border-color 140ms; }
+  .matrix-cell:hover { border-color: var(--cyan); }
 
   @media (max-width: 960px) {
     .shell { grid-template-columns: 1fr; }
     .sidebar { height: auto; position: static; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 12px 16px; }
     nav.side-nav { flex-direction: row; flex-wrap: wrap; }
     nav.side-nav button { width: auto; }
-    .rail-panel { margin-top: 0; flex-direction: row; align-items: center; }
+    .rail-panel { margin-top: 0; flex-direction: row; align-items: center; flex-wrap: wrap; }
     .grid2 { grid-template-columns: 1fr; }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
   }
 </style>
 </head>
 <body>
 <div class="shell">
-  <!-- SIDEBAR -->
   <aside class="sidebar">
     <div class="brand">
       <div class="brand-mark">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/>
-        </svg>
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
       </div>
       <div>
         <div class="brand-title">CheckProxy</div>
-        <div class="brand-sub">Command HUD v3.1</div>
+        <div class="brand-sub">Command HUD v3.2</div>
       </div>
     </div>
 
     <nav class="side-nav">
-      <button class="active" onclick="showTab('pool', this)">
+      <button class="active" onclick="showTab('pool', this)" data-i18n="nav_pool">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
-        Proxy Pool
+        <span>Proxy Pool</span>
       </button>
-      <button onclick="showTab('finder', this)">
+      <button onclick="showTab('lab', this)" data-i18n="nav_lab">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>
+        <span>Request Lab</span>
+      </button>
+      <button onclick="showTab('analytics', this)" data-i18n="nav_analytics">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+        <span>Analytics &amp; Matrix</span>
+      </button>
+      <button onclick="showTab('finder', this)" data-i18n="nav_finder">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-        Finder &amp; Sources
+        <span>Finder &amp; Sources</span>
       </button>
-      <button onclick="showTab('router', this)">
+      <button onclick="showTab('router', this)" data-i18n="nav_router">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
-        Router &amp; Live Logs
+        <span>Router &amp; Gateways</span>
       </button>
-      <button onclick="showTab('emulation', this)">
+      <button onclick="showTab('emulation', this)" data-i18n="nav_emu">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
-        Service Emulation
+        <span>Service Emulation</span>
       </button>
-      <button onclick="showTab('settings', this)">
+      <button onclick="showTab('settings', this)" data-i18n="nav_settings">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-        Settings &amp; Security
+        <span>Settings &amp; Security</span>
       </button>
     </nav>
 
     <div class="rail-panel">
       <div class="rail-label"><span>Gateway Controls</span></div>
-      <button class="btn" onclick="toggleRouter()" style="width:100%">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"/></svg>
-        Toggle Router
-      </button>
+      <button class="btn" onclick="toggleRouter()" style="width:100%">Toggle Router</button>
       <button class="btn" id="btnSysProxy" onclick="toggleSystemProxy()" style="width:100%">System Proxy: OFF</button>
       <div class="rail-label" style="margin-top:4px"><span>Background Workers</span></div>
       <button class="btn green" id="btnAutoFind" onclick="toggleWorker('autoFind')" style="width:100%">Auto-Find: ON</button>
@@ -483,7 +287,6 @@
     </div>
   </aside>
 
-  <!-- WORKSPACE -->
   <div class="workspace">
     <header class="topbar">
       <div class="topbar-left">
@@ -493,17 +296,20 @@
       <div class="topbar-right">
         <span class="badge" id="hdrIpTypes">MOB: 0 | RES: 0 | DC: 0</span>
         <span class="badge" id="hdrCheckBadge">Idle</span>
+        <button class="btn" onclick="toggleTheme()" id="btnTheme" title="Dark / Light Theme">Theme</button>
+        <button class="btn" onclick="toggleCompact()" id="btnCompact" title="Compact Table Mode">Compact</button>
+        <button class="btn" onclick="toggleLang()" id="btnLang">TR</button>
       </div>
     </header>
 
     <main>
       <div class="stats">
-        <div class="stat mint"><div class="label">Working Pool (5m)</div><div class="val" style="color:var(--mint)" id="stAlive">0</div></div>
-        <div class="stat"><div class="label">Discovered (<span id="stUnchecked">0</span> new)</div><div class="val" style="color:var(--cyan)" id="stDiscovered">0</div></div>
-        <div class="stat amber"><div class="label">Trash Bin (5+ Fails)</div><div class="val" style="color:var(--amber)" id="stTrash">0</div></div>
-        <div class="stat"><div class="label">Avg Latency</div><div class="val" style="color:var(--cyan)" id="stLatency">0 ms</div></div>
+        <div class="stat mint"><div class="label" data-i18n="kpi_working">Working Pool (5m)</div><div class="val" style="color:var(--mint)" id="stAlive">0</div></div>
+        <div class="stat"><div class="label"><span data-i18n="kpi_discovered">Discovered</span> (<span id="stUnchecked">0</span> new)</div><div class="val" style="color:var(--cyan)" id="stDiscovered">0</div></div>
+        <div class="stat amber"><div class="label" data-i18n="kpi_trash">Trash Bin (5+ Fails)</div><div class="val" style="color:var(--amber)" id="stTrash">0</div></div>
+        <div class="stat"><div class="label" data-i18n="kpi_latency">Avg Latency</div><div class="val" style="color:var(--cyan)" id="stLatency">0 ms</div></div>
         <div class="stat"><div class="label">Active / Total</div><div class="val"><span id="stActive">0</span> / <span id="stTotal">0</span></div></div>
-        <div class="stat"><div class="label">Routed OK / Fail</div><div class="val" id="stRouted">0 / 0</div></div>
+        <div class="stat"><div class="label" data-i18n="kpi_routed">Routed OK / Fail</div><div class="val" id="stRouted">0 / 0</div></div>
       </div>
 
       <!-- TAB: POOL -->
@@ -519,8 +325,9 @@
             <button class="btn red" onclick="emptyTrash()">Empty Trash</button>
           </span>
         </div>
+
         <div class="toolbar">
-          <input id="fSearch" placeholder="Search IP, ASN, source..." oninput="loadProxies()" style="min-width:210px"/>
+          <input id="fSearch" placeholder="Search IP, ASN, source..." oninput="loadProxies()" style="min-width:190px"/>
           <select id="fProto" onchange="loadProxies()">
             <option value="">All Protocols</option>
             <option value="Http">HTTP</option>
@@ -528,36 +335,41 @@
             <option value="Socks5">SOCKS5</option>
             <option value="Socks4">SOCKS4</option>
           </select>
-          <select id="fCountry" onchange="loadProxies()">
-            <option value="">All Countries</option>
-          </select>
+          <select id="fCountry" onchange="loadProxies()"><option value="">All Countries</option></select>
           <select id="fIpType" onchange="loadProxies()">
             <option value="">All IP Types</option>
             <option value="Mobile">Mobile (4G/5G)</option>
             <option value="Residential">Residential (Müstakil)</option>
             <option value="Datacenter">Datacenter</option>
           </select>
-          <input id="fTag" placeholder="Filter tag (e.g. cf_ok)" oninput="loadProxies()" style="width:145px"/>
-          <label style="font-size:13px;display:flex;align-items:center;gap:6px;cursor:pointer">
-            <input type="checkbox" id="fAlive" onchange="loadProxies()"/> Alive Only
-          </label>
-          <button class="btn primary" onclick="checkAll(false)">Check All</button>
-          <button class="btn" onclick="checkAll(true)">Check Unchecked</button>
-          <button class="btn" onclick="benchmarkTop()" title="Run Speedtest, Cloudflare/Google WAF & TLS check on top 25">Speed &amp; WAF</button>
-          <button class="btn" onclick="recoverQuarantined()" title="Re-test quarantined proxies past recovery cooldown">Recover</button>
+          <input id="fTag" placeholder="Filter tag (cf_ok)" oninput="loadProxies()" style="width:130px"/>
+          <label style="font-size:13px;display:flex;align-items:center;gap:5px"><input type="checkbox" id="fAlive" onchange="loadProxies()"/> Alive</label>
+          <button class="btn" onclick="benchmarkTop()">Speed &amp; WAF</button>
+          <button class="btn" onclick="recoverQuarantined()">Recover</button>
           <button class="btn amber" onclick="cleanDead()">Clean Dead</button>
-          <button class="btn" onclick="window.open('/api/proxies/export?format=txt')">Export TXT</button>
-          <button class="btn" onclick="window.open('/api/proxies/backup')">Backup</button>
+          <select id="expFmt" style="width:135px">
+            <option value="uri">URI List</option>
+            <option value="ipport">IP:Port</option>
+            <option value="csv">CSV</option>
+            <option value="json">JSON</option>
+            <option value="switchyomega">SwitchyOmega</option>
+            <option value="proxifier">Proxifier XML</option>
+          </select>
+          <button class="btn primary" onclick="exportFiltered()">Export</button>
+          <button class="btn" onclick="copyFiltered()">Copy List</button>
         </div>
 
         <div class="card" style="margin-bottom:14px">
-          <div style="display:flex;gap:8px;align-items:center">
-            <textarea id="importBox" rows="2" placeholder="Paste proxies (ip:port or socks5://user:pass@ip:port)..." style="flex:1"></textarea>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <textarea id="importBox" rows="2" placeholder="Paste proxies (ip:port or user:pass@ip:port)..." style="flex:1;min-width:240px"></textarea>
             <select id="importProto">
               <option value="Http">HTTP</option>
               <option value="Socks5">SOCKS5</option>
               <option value="Socks4">SOCKS4</option>
             </select>
+            <label style="font-size:12.5px;display:flex;align-items:center;gap:5px" title="Paid/VIP proxies are auto-pinned and never trashed">
+              <input type="checkbox" id="importVip"/> VIP / Paid (Auto-Pin)
+            </label>
             <button class="btn green" onclick="importProxies()">+ Import</button>
           </div>
         </div>
@@ -572,6 +384,94 @@
             </thead>
             <tbody id="poolRows"></tbody>
           </table>
+        </div>
+      </section>
+
+      <!-- TAB: REQUEST LAB (Item 2) -->
+      <section id="tab-lab" class="hidden">
+        <div class="grid2" style="margin-bottom:16px">
+          <div class="card">
+            <h3>Raw HTTP Request Builder</h3>
+            <div class="toolbar">
+              <select id="labMethod" onchange="updateLabSnippets()" style="width:105px">
+                <option>GET</option><option>POST</option><option>PUT</option><option>HEAD</option><option>DELETE</option>
+              </select>
+              <input id="labUrl" value="http://httpbin.org/headers" oninput="updateLabSnippets()" style="flex:1"/>
+            </div>
+            <div class="grid2" style="margin-bottom:10px">
+              <div>
+                <div class="field-label">Routing Mode</div>
+                <select id="labMode" onchange="updateLabSnippets()" style="width:100%">
+                  <option value="router">Via CheckProxy Router (:8888)</option>
+                  <option value="proxy">Specific Proxy ID</option>
+                  <option value="direct">Direct (No Proxy)</option>
+                </select>
+              </div>
+              <div>
+                <div class="field-label">Proxy ID (if Specific)</div>
+                <input id="labProxyId" placeholder="http://1.2.3.4:8080" oninput="updateLabSnippets()" style="width:100%"/>
+              </div>
+              <div>
+                <div class="field-label">Target Country (optional)</div>
+                <input id="labCountry" placeholder="US, DE, TR" oninput="updateLabSnippets()" style="width:100%"/>
+              </div>
+              <div>
+                <div class="field-label">IP Type / Tag (optional)</div>
+                <div style="display:flex;gap:6px">
+                  <select id="labIpType" onchange="updateLabSnippets()" style="flex:1">
+                    <option value="">Any IP Type</option>
+                    <option value="Mobile">Mobile</option>
+                    <option value="Residential">Residential</option>
+                    <option value="Datacenter">Datacenter</option>
+                  </select>
+                  <input id="labTag" placeholder="cf_ok" oninput="updateLabSnippets()" style="width:90px"/>
+                </div>
+              </div>
+            </div>
+            <div class="field-label">Custom Headers (Key: Value per line)</div>
+            <textarea id="labHeaders" rows="3" oninput="updateLabSnippets()" style="width:100%;margin-bottom:10px">User-Agent: CheckProxy-Lab/3.2
+Accept: application/json</textarea>
+            <div class="field-label">Request Body (POST/PUT)</div>
+            <textarea id="labBody" rows="3" oninput="updateLabSnippets()" style="width:100%;margin-bottom:12px"></textarea>
+            <button class="btn green" onclick="sendLabRequest()">Send Raw Request</button>
+          </div>
+
+          <div class="card">
+            <h3>CLI Command Generator (cURL / wget / PowerShell / Python)</h3>
+            <div class="toolbar">
+              <button class="btn primary" onclick="setSnippetType('curl')">cURL</button>
+              <button class="btn" onclick="setSnippetType('wget')">wget</button>
+              <button class="btn" onclick="setSnippetType('ps')">PowerShell</button>
+              <button class="btn" onclick="setSnippetType('py')">Python</button>
+              <button class="btn green" onclick="copySnippet()" style="margin-left:auto">Copy Command</button>
+            </div>
+            <pre id="labSnippet" style="background:var(--input-bg);border:1px solid var(--border);border-radius:8px;padding:12px;overflow-x:auto;font-size:12px;min-height:130px;white-space:pre-wrap"></pre>
+            <h3 style="margin-top:14px">Live Response <span id="labRespMeta" class="badge" style="margin-left:8px">Ready</span></h3>
+            <pre id="labResponse" style="background:var(--input-bg);border:1px solid var(--border);border-radius:8px;padding:12px;overflow:auto;max-height:240px;font-size:12px;white-space:pre-wrap">Click "Send Raw Request" to inspect status, headers and body.</pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: ANALYTICS & MATRIX (Items 4 & 5) -->
+      <section id="tab-analytics" class="hidden">
+        <div class="grid2" style="margin-bottom:16px">
+          <div class="card">
+            <h3>Pool Telemetry Trend (Last 60m)</h3>
+            <div id="telemetrySvg" style="min-height:150px">Loading...</div>
+          </div>
+          <div class="card">
+            <h3>Top Bandwidth &amp; Uptime Proxies</h3>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Proxy</th><th>Type</th><th>Country</th><th>Uptime</th><th>Traffic</th></tr></thead>
+                <tbody id="topProxiesRows"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Country × IP Type Matrix <span class="hint" style="display:inline;margin-left:8px">(Click any country to filter Pool)</span></h3>
+          <div id="countryMatrix" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;margin-top:12px"></div>
         </div>
       </section>
 
@@ -597,11 +497,7 @@
             <div class="toolbar" style="margin-bottom:0">
               <input id="srcName" placeholder="Source Name" style="width:140px"/>
               <input id="srcUrl" placeholder="https://.../proxies.txt" style="flex:1"/>
-              <select id="srcProto">
-                <option value="Http">HTTP</option>
-                <option value="Socks5">SOCKS5</option>
-                <option value="Socks4">SOCKS4</option>
-              </select>
+              <select id="srcProto"><option value="Http">HTTP</option><option value="Socks5">SOCKS5</option><option value="Socks4">SOCKS4</option></select>
               <button class="btn green" onclick="addSource()">+ Add</button>
             </div>
           </div>
@@ -609,11 +505,7 @@
             <h3>Bulk Add Source URLs</h3>
             <div style="display:flex;gap:8px;align-items:center">
               <textarea id="bulkSrcBox" rows="2" placeholder="https://.../http.txt&#10;https://.../socks5.txt" style="flex:1"></textarea>
-              <select id="bulkSrcProto">
-                <option value="Http">Auto / HTTP</option>
-                <option value="Socks5">SOCKS5</option>
-                <option value="Socks4">SOCKS4</option>
-              </select>
+              <select id="bulkSrcProto"><option value="Http">Auto / HTTP</option><option value="Socks5">SOCKS5</option><option value="Socks4">SOCKS4</option></select>
               <button class="btn green" onclick="bulkAddSources()">+ Import URLs</button>
             </div>
           </div>
@@ -626,11 +518,11 @@
         </div>
       </section>
 
-      <!-- TAB: ROUTER -->
+      <!-- TAB: ROUTER & GATEWAYS (Items 9 & 11) -->
       <section id="tab-router" class="hidden">
         <div class="grid2" style="margin-bottom:16px">
           <div class="card">
-            <h3>Rotation Strategy</h3>
+            <h3>Rotation Strategy &amp; Multi-Port Virtual Gateways</h3>
             <div class="toolbar">
               <select id="rStrategy">
                 <option value="BestScore">Best Score</option>
@@ -641,23 +533,25 @@
               </select>
               <button class="btn primary" onclick="saveStrategy()">Apply</button>
             </div>
-            <div style="font-size:12.5px;color:var(--muted)">
-              HTTP proxy <code>127.0.0.1:8888</code> • SOCKS5 <code>127.0.0.1:1080</code> • PAC <a href="/proxy.pac" target="_blank" style="color:var(--cyan)"><code>/proxy.pac</code></a>
+            <div class="field-label">Add Virtual Gateway Port (e.g. :8889 -> TR Mobile)</div>
+            <div class="toolbar">
+              <input id="gwPort" type="number" placeholder="8889" style="width:85px"/>
+              <input id="gwName" placeholder="TR-Mobile" style="width:110px"/>
+              <input id="gwCountry" placeholder="TR" style="width:65px"/>
+              <select id="gwIpType" style="width:115px"><option value="">Any Type</option><option value="Mobile">Mobile</option><option value="Residential">Residential</option><option value="Datacenter">Datacenter</option></select>
+              <input id="gwTag" placeholder="Tag" style="width:80px"/>
+              <button class="btn green" onclick="addGateway()">+ Port</button>
             </div>
+            <div id="gwList" style="font-size:12.5px;color:var(--muted)"></div>
           </div>
 
           <div class="card">
-            <h3>Add Routing Rule</h3>
+            <h3>Domain Routing Rules</h3>
             <div class="toolbar">
               <input id="ruleDomain" placeholder="Domain (*.google.com or *)" style="flex:1"/>
-              <input id="ruleCountry" placeholder="Country (US, DE)" style="width:110px"/>
-              <select id="ruleIpType" style="width:130px">
-                <option value="">Any IP Type</option>
-                <option value="Mobile">Mobile</option>
-                <option value="Residential">Residential</option>
-                <option value="Datacenter">Datacenter</option>
-              </select>
-              <input id="ruleTag" placeholder="Tag (cf_ok)" style="width:100px"/>
+              <input id="ruleCountry" placeholder="Country (US, DE)" style="width:100px"/>
+              <select id="ruleIpType" style="width:120px"><option value="">Any IP Type</option><option value="Mobile">Mobile</option><option value="Residential">Residential</option><option value="Datacenter">Datacenter</option></select>
+              <input id="ruleTag" placeholder="Tag (cf_ok)" style="width:90px"/>
               <label style="font-size:12px"><input type="checkbox" id="ruleDirect"/> DIRECT</label>
               <button class="btn green" onclick="addRule()">+ Add</button>
             </div>
@@ -665,20 +559,22 @@
           </div>
         </div>
 
-        <div class="card" style="margin-bottom:14px;display:flex;gap:18px;flex-wrap:wrap;align-items:center;font-size:12.5px">
+        <div class="card" style="margin-bottom:14px;display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:12.5px">
           <span>Success Rate: <b id="rSuccRate" style="color:var(--mint)">100%</b></span>
           <span>Avg Latency: <b id="rAvgLat" style="color:var(--cyan)">0 ms</b></span>
           <span>Blocked: <b id="rBlocked" style="color:var(--amber)">0</b></span>
           <span>Top Domains: <span id="rTopDomains" style="color:var(--muted)">-</span></span>
           <span style="margin-left:auto;display:flex;gap:6px;align-items:center">
-            <input id="testRouteUrl" value="http://httpbin.org/ip" style="width:190px"/>
+            <select id="logFilterStatus" onchange="loadRouter()" style="width:110px"><option value="">All Logs</option><option value="ok">OK Only</option><option value="fail">FAIL Only</option></select>
+            <input id="logFilterQuery" placeholder="Filter host/proxy..." oninput="loadRouter()" style="width:150px"/>
+            <input id="testRouteUrl" value="http://httpbin.org/ip" style="width:170px"/>
             <button class="btn primary" onclick="testRoute()">Test Route</button>
           </span>
         </div>
 
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Time</th><th>Client</th><th>Target</th><th>Upstream</th><th>Status</th><th>Latency</th><th>Bytes</th></tr></thead>
+            <thead><tr><th>Time</th><th>Client</th><th>Target</th><th>Upstream</th><th>Status</th><th>Latency</th><th>Bytes</th><th>Action</th></tr></thead>
             <tbody id="logRows"></tbody>
           </table>
         </div>
@@ -695,27 +591,22 @@
               <label><input type="checkbox" id="emIpify"/> Emulate <code>api.ipify.org</code> (<a href="/emulate/ipify?format=json" target="_blank" style="color:var(--cyan)">/emulate/ipify</a>)</label>
               <label><input type="checkbox" id="emIpApi"/> Emulate <code>ip-api.com</code> (<a href="/emulate/ip-api/8.8.8.8" target="_blank" style="color:var(--cyan)">/emulate/ip-api/8.8.8.8</a>)</label>
               <label><input type="checkbox" id="emOpenAi"/> Emulate <code>api.openai.com/v1/models</code> (<a href="/emulate/openai/v1/models" target="_blank" style="color:var(--cyan)">/emulate/openai/v1/models</a>)</label>
-              <label><input type="checkbox" id="emProviders"/> Emulate Proxy Rental APIs: <a href="/emulate/webshare/api/v2/proxy/list/" target="_blank" style="color:var(--cyan)">Webshare</a> • <a href="/emulate/proxy6/api/getproxy" target="_blank" style="color:var(--cyan)">Proxy6</a> • <a href="/emulate/smartproxy/v1/endpoints" target="_blank" style="color:var(--cyan)">Smartproxy/Gateway</a></label>
-              <div style="font-size:11.5px;color:var(--muted);background:rgba(6,10,18,0.85);padding:9px;border-radius:6px;border:1px solid var(--border)">
-                Gateway Auth Syntax (on HTTP :8888): <code>curl -x http://user-country-us-session-s1:pass@127.0.0.1:8888 http://httpbin.org/ip</code>
-              </div>
+              <label><input type="checkbox" id="emProviders"/> Emulate Proxy Rental APIs: <a href="/emulate/webshare/api/v2/proxy/list/" target="_blank" style="color:var(--cyan)">Webshare</a> • <a href="/emulate/proxy6/api/getproxy" target="_blank" style="color:var(--cyan)">Proxy6</a> • <a href="/emulate/smartproxy/v1/endpoints" target="_blank" style="color:var(--cyan)">Smartproxy</a></label>
             </div>
             <button class="btn primary" onclick="saveEmulation()">Save Emulation Profiles</button>
           </div>
-
           <div class="card">
             <h3>Add Custom Mock Endpoint</h3>
             <div class="toolbar">
-              <input id="mkName" placeholder="Name" style="width:130px"/>
+              <input id="mkName" placeholder="Name" style="width:120px"/>
               <input id="mkHost" placeholder="Host (* or api.example.com)" style="flex:1"/>
-              <input id="mkPath" placeholder="Path (/v1/test)" style="width:140px"/>
-              <input id="mkCode" type="number" value="200" style="width:75px"/>
+              <input id="mkPath" placeholder="Path (/v1/test)" style="width:130px"/>
+              <input id="mkCode" type="number" value="200" style="width:70px"/>
             </div>
             <textarea id="mkBody" rows="3" style="width:100%;margin-bottom:8px">{"status":"ok","emulated":true}</textarea>
             <button class="btn green" onclick="addMock()">+ Add Custom Mock</button>
           </div>
         </div>
-
         <div class="table-wrap">
           <table>
             <thead><tr><th>Name</th><th>Host Pattern</th><th>Path Pattern</th><th>Status</th><th>Body Preview</th><th>Action</th></tr></thead>
@@ -724,55 +615,81 @@
         </div>
       </section>
 
-      <!-- TAB: SETTINGS -->
+      <!-- TAB: SETTINGS (Item 1: Categorized & Clear) -->
       <section id="tab-settings" class="hidden">
-        <div class="card" style="max-width:780px">
-          <h3>Checker, Pool, Router &amp; Security Settings</h3>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px">
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Test URL</div><input id="sTestUrl" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Check Concurrency</div><input id="sConc" type="number" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Check Timeout (ms)</div><input id="sTimeout" type="number" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Auto-Find Interval (min, 0=off)</div><input id="sAutoFind" type="number" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Working Pool Check (min, def 5)</div><input id="sWorkInt" type="number" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Working Test Threads (def 30)</div><input id="sWorkThreads" type="number" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Discovered Pool Check (min, def 120)</div><input id="sDiscInt" type="number" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">New / Discovered Threads (def 80)</div><input id="sDiscThreads" type="number" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Trash After Fails (def 5)</div><input id="sTrashFails" type="number" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Health Check Interval (min)</div><input id="sHealth" type="number" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Quarantine After Fails</div><input id="sQuarantine" type="number" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Quarantine Recovery (min)</div><input id="sQRecover" type="number" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Dead Retention (hours, 0=keep)</div><input id="sDeadRet" type="number" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Router Max Retries</div><input id="sRetries" type="number" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Sticky Session TTL (sec)</div><input id="sSticky" type="number" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Max Concurrent Conns (0=unlim)</div><input id="sMaxConns" type="number" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Web API Key (optional)</div><input id="sApiKey" placeholder="Leave blank for open" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Router Auth Username</div><input id="sAuthUser" placeholder="Optional" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Router Auth Password</div><input id="sAuthPass" type="password" placeholder="Optional" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Double-Hop Chain Proxy URI</div><input id="sChainUri" placeholder="socks5://127.0.0.1:9050" style="width:100%"/></div>
-            <div><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Blocked Domains (comma sep)</div><input id="sBlocked" placeholder="*.doubleclick.net" style="width:100%"/></div>
-            <div style="grid-column:span 2"><div style="font-size:12px;color:var(--muted);margin-bottom:4px">Webhook Notification URL (optional)</div><input id="sWebhook" placeholder="https://discord.com/api/webhooks/..." style="width:100%"/></div>
+        <div class="grid2" style="margin-bottom:16px">
+          <div class="card">
+            <h3 data-i18n="set_pool">1. Pool &amp; Scanner Engine</h3>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <div><div class="field-label">Test Judge URL</div><input id="sTestUrl" style="width:100%"/><div class="hint">URL used to verify proxy connectivity.</div></div>
+              <div><div class="field-label">Check Timeout (ms)</div><input id="sTimeout" type="number" style="width:100%"/><div class="hint">Max wait per proxy test (e.g. 4500).</div></div>
+              <div><div class="field-label">Working Check Interval (min)</div><input id="sWorkInt" type="number" style="width:100%"/><div class="hint">Re-verify Working pool every N mins.</div></div>
+              <div><div class="field-label">Working Test Threads</div><input id="sWorkThreads" type="number" style="width:100%"/><div class="hint">Parallel threads for Working pool.</div></div>
+              <div><div class="field-label">Discovered Interval (min)</div><input id="sDiscInt" type="number" style="width:100%"/><div class="hint">Re-test Discovered pool every N mins.</div></div>
+              <div><div class="field-label">New / Discovered Threads</div><input id="sDiscThreads" type="number" style="width:100%"/><div class="hint">Parallel threads for new/discovered IPs.</div></div>
+              <div><div class="field-label">Auto-Find Interval (min)</div><input id="sAutoFind" type="number" style="width:100%"/><div class="hint">Fetch proxy sources every N mins (0=off).</div></div>
+              <div><div class="field-label">Trash After Fails</div><input id="sTrashFails" type="number" style="width:100%"/><div class="hint">Move to Trash after N consecutive fails.</div></div>
+              <input id="sConc" type="hidden"/><input id="sHealth" type="hidden"/><input id="sQuarantine" type="hidden"/>
+            </div>
+            <div style="margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px">
+              <label><input type="checkbox" id="sAutoFindOn"/> Auto-Find Enabled</label>
+              <label><input type="checkbox" id="sAutoTestOn"/> Auto-Test Enabled</label>
+              <label><input type="checkbox" id="sWorkMonOn"/> Working Monitor Enabled</label>
+            </div>
           </div>
-          <div style="margin-bottom:14px;font-size:13px;display:flex;gap:16px;flex-wrap:wrap">
-            <label><input type="checkbox" id="sAllowLan"/> Allow LAN</label>
-            <label><input type="checkbox" id="sAutoFindOn"/> Auto-Find New Proxies</label>
-            <label><input type="checkbox" id="sAutoTestOn"/> Auto-Test Unchecked/Discovered</label>
-            <label><input type="checkbox" id="sWorkMonOn"/> Working 5m Health Monitor</label>
-            <label><input type="checkbox" id="sReqAuth"/> Require Router Auth</label>
-            <label><input type="checkbox" id="sChainOn"/> Enable Double-Hop Chaining</label>
-            <label><input type="checkbox" id="sDirectFb"/> Fallback to DIRECT if pool fails</label>
-            <label><input type="checkbox" id="sWinStartup" onchange="toggleWinStartup(this.checked)"/> Start on Windows Boot</label>
+
+          <div class="card">
+            <h3 data-i18n="set_router">2. Router &amp; Smart Auto-Rules</h3>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <div><div class="field-label">Router Max Retries</div><input id="sRetries" type="number" style="width:100%"/><div class="hint">Upstream failover attempts per request.</div></div>
+              <div><div class="field-label">Sticky Session TTL (sec)</div><input id="sSticky" type="number" style="width:100%"/><div class="hint">How long a session keeps same IP.</div></div>
+              <div><div class="field-label">Max Allowed Latency (ms)</div><input id="sMaxLat" type="number" style="width:100%"/><div class="hint">Auto-skip slower proxies in Router (0=off).</div></div>
+              <div><div class="field-label">Max Concurrent Conns</div><input id="sMaxConns" type="number" style="width:100%"/><div class="hint">Connection limit on router (0=unlimited).</div></div>
+              <div><div class="field-label">Quarantine Recovery (min)</div><input id="sQRecover" type="number" style="width:100%"/><div class="hint">Cooldown before re-testing quarantined.</div></div>
+              <div><div class="field-label">Dead Retention (hours)</div><input id="sDeadRet" type="number" style="width:100%"/><div class="hint">Auto-prune unpinned dead after N hours.</div></div>
+            </div>
+            <div style="margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px">
+              <label><input type="checkbox" id="sExclMitm"/> Exclude TLS MITM Proxies</label>
+              <label><input type="checkbox" id="sReqCfOk"/> Require <code>cf_ok</code> Tag in Router</label>
+              <label><input type="checkbox" id="sDirectFb"/> Fallback to DIRECT if Pool Fails</label>
+            </div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px">
-            <button class="btn primary" onclick="saveSettings()">Save All Settings</button>
-            <button class="btn" onclick="testWebhook()">Test Webhook</button>
-            <button class="btn" onclick="pruneExpired()">Prune Expired Dead</button>
-            <button class="btn" onclick="window.open('/api/proxies/backup')">Download Full Backup</button>
+
+          <div class="card">
+            <h3 data-i18n="set_sec">3. Security &amp; Multi-Hop Chaining</h3>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <div><div class="field-label">Web API Key</div><input id="sApiKey" placeholder="Blank = open" style="width:100%"/><div class="hint">Protects /api/* via X-Api-Key header.</div></div>
+              <div><div class="field-label">Double-Hop Chain URI</div><input id="sChainUri" placeholder="socks5://127.0.0.1:9050" style="width:100%"/><div class="hint">First-hop proxy before pool proxy.</div></div>
+              <div><div class="field-label">Router Auth Username</div><input id="sAuthUser" placeholder="Optional" style="width:100%"/><div class="hint">Supports user-country-US syntax.</div></div>
+              <div><div class="field-label">Router Auth Password</div><input id="sAuthPass" type="password" placeholder="Optional" style="width:100%"/><div class="hint">Required for HTTP 407 / SOCKS5 auth.</div></div>
+              <div style="grid-column:span 2"><div class="field-label">Blocked Domains (comma separated)</div><input id="sBlocked" placeholder="*.doubleclick.net, ads.*" style="width:100%"/></div>
+            </div>
+            <div style="margin-top:12px;display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px">
+              <label><input type="checkbox" id="sAllowLan"/> Allow LAN Access</label>
+              <label><input type="checkbox" id="sReqAuth"/> Require Router Auth</label>
+              <label><input type="checkbox" id="sChainOn"/> Enable Double-Hop Chaining</label>
+            </div>
           </div>
-          <div style="border-top:1px solid var(--border);padding-top:12px">
-            <div style="font-size:12px;color:var(--muted);margin-bottom:6px">Restore / Merge Pool Backup (.json)</div>
-            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+
+          <div class="card">
+            <h3 data-i18n="set_auto">4. Automation, Scheduled Export &amp; Backup</h3>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <div style="grid-column:span 2"><div class="field-label">Webhook Notification URL</div><input id="sWebhook" placeholder="https://discord.com/api/webhooks/..." style="width:100%"/><div class="hint">Sends alerts on new alive proxies or low pool.</div></div>
+              <div><div class="field-label">Scheduled Export (min, 0=off)</div><input id="sSchedMin" type="number" style="width:100%"/><div class="hint">Periodically write Working list to disk.</div></div>
+              <div><div class="field-label">Export File Path</div><input id="sSchedPath" placeholder="data/exports/working.txt" style="width:100%"/></div>
+            </div>
+            <div style="margin-top:10px;font-size:12.5px">
+              <label><input type="checkbox" id="sWinStartup" onchange="toggleWinStartup(this.checked)"/> Start CheckProxy automatically on Windows Boot</label>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+              <button class="btn primary" onclick="saveSettings()">Save All Settings</button>
+              <button class="btn" onclick="testWebhook()">Test Webhook</button>
+              <button class="btn" onclick="pruneExpired()">Prune Dead</button>
+              <button class="btn" onclick="window.open('/api/proxies/backup')">Download Backup</button>
+            </div>
+            <div style="border-top:1px solid var(--border);padding-top:10px;margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
               <input type="file" id="restoreFile" accept=".json"/>
-              <label style="font-size:12px"><input type="checkbox" id="restoreMerge" checked/> Merge with current pool</label>
+              <label style="font-size:12px"><input type="checkbox" id="restoreMerge" checked/> Merge</label>
               <button class="btn green" onclick="restoreBackup()">Restore Backup</button>
             </div>
           </div>
@@ -783,15 +700,55 @@
 </div>
 
 <script>
+let currentTier = 'working';
+let currentSnippet = 'curl';
+let currentLang = 'en';
+
+const i18n = {
+  tr: {
+    nav_pool: 'Proxy Havuzu', nav_lab: 'İstek Laboratuvarı', nav_analytics: 'Analitik & Matris',
+    nav_finder: 'Bulucu & Kaynaklar', nav_router: 'Router & Portlar', nav_emu: 'Servis Emülasyonu', nav_settings: 'Ayarlar & Güvenlik',
+    kpi_working: 'Çalışan Havuz (5dk)', kpi_discovered: 'Bulunan IP', kpi_trash: 'Çöp Kutusu (5+ Hata)',
+    kpi_latency: 'Ort. Gecikme', kpi_routed: 'Başarılı / Hatalı',
+    set_pool: '1. Havuz & Tarama Motoru', set_router: '2. Router & Akıllı Kurallar',
+    set_sec: '3. Güvenlik & Çift Katman', set_auto: '4. Otomasyon, Export & Yedekleme'
+  },
+  en: {
+    nav_pool: 'Proxy Pool', nav_lab: 'Request Lab', nav_analytics: 'Analytics & Matrix',
+    nav_finder: 'Finder & Sources', nav_router: 'Router & Gateways', nav_emu: 'Service Emulation', nav_settings: 'Settings & Security',
+    kpi_working: 'Working Pool (5m)', kpi_discovered: 'Discovered', kpi_trash: 'Trash Bin (5+ Fails)',
+    kpi_latency: 'Avg Latency', kpi_routed: 'Routed OK / Fail',
+    set_pool: '1. Pool & Scanner Engine', set_router: '2. Router & Smart Auto-Rules',
+    set_sec: '3. Security & Multi-Hop Chaining', set_auto: '4. Automation, Scheduled Export & Backup'
+  }
+};
+
+function toggleTheme() { document.body.classList.toggle('light'); }
+function toggleCompact() { document.body.classList.toggle('compact'); }
+function toggleLang() {
+  currentLang = currentLang === 'en' ? 'tr' : 'en';
+  document.getElementById('btnLang').textContent = currentLang === 'en' ? 'TR' : 'EN';
+  const dict = i18n[currentLang];
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const k = el.getAttribute('data-i18n');
+    if (dict[k]) {
+      const sp = el.querySelector('span');
+      if (sp) sp.textContent = dict[k]; else el.textContent = dict[k];
+    }
+  });
+}
+
 function showTab(name, btn) {
   document.querySelectorAll('main > section').forEach(s => s.classList.add('hidden'));
   document.getElementById('tab-' + name).classList.remove('hidden');
   document.querySelectorAll('nav.side-nav button').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
+  if (btn) btn.classList.add('active');
   if (name === 'finder') loadSources();
   if (name === 'router') loadRouter();
   if (name === 'emulation') loadEmulation();
   if (name === 'settings') loadSettings();
+  if (name === 'analytics') loadAnalytics();
+  if (name === 'lab') updateLabSnippets();
 }
 
 async function api(url, opts) {
@@ -847,7 +804,6 @@ async function refreshSummary() {
   }
 }
 
-let currentTier = 'working';
 function setTier(tier, btn) {
   currentTier = tier;
   ['tier-working','tier-discovered','tier-trash','tier-all'].forEach(id => {
@@ -861,6 +817,19 @@ async function checkTier(tier) { await api('/api/proxies/check-tier?tier=' + tie
 async function emptyTrash() { const r = await api('/api/proxies/empty-trash', { method:'POST' }); if (r) alert(`Emptied ${r.removed} trashed proxies.`); loadProxies(); refreshSummary(); }
 async function restoreTrash(id) { await api('/api/proxies/restore-trash?id=' + encodeURIComponent(id), { method:'POST' }); loadProxies(); refreshSummary(); }
 
+function buildExportUrl() {
+  const fmt = encodeURIComponent(document.getElementById('expFmt').value || 'uri');
+  const country = encodeURIComponent(document.getElementById('fCountry').value || '');
+  const ipType = encodeURIComponent(document.getElementById('fIpType').value || '');
+  const tag = encodeURIComponent(document.getElementById('fTag').value || '');
+  return `/api/proxies/export?format=${fmt}&tier=${currentTier}&country=${country}&ipType=${ipType}&tag=${tag}`;
+}
+function exportFiltered() { window.open(buildExportUrl()); }
+async function copyFiltered() {
+  const r = await fetch(buildExportUrl());
+  if (r.ok) { await navigator.clipboard.writeText(await r.text()); alert('Exported list copied to clipboard!'); }
+}
+
 async function loadProxies() {
   const q = encodeURIComponent(document.getElementById('fSearch').value || '');
   const proto = encodeURIComponent(document.getElementById('fProto').value || '');
@@ -870,8 +839,7 @@ async function loadProxies() {
   const alive = document.getElementById('fAlive').checked;
   const rows = await api(`/api/proxies?tier=${currentTier}&q=${q}&proto=${proto}&country=${country}&ipType=${ipType}&tag=${tag}&aliveOnly=${alive}`);
   if (!rows) return;
-  const tbody = document.getElementById('poolRows');
-  tbody.innerHTML = rows.map(p => {
+  document.getElementById('poolRows').innerHTML = rows.map(p => {
     const it = p.ipType || 'Unknown';
     const itCls = it === 'Mobile' ? 'mobile' : (it === 'Residential' ? 'res' : (it === 'Datacenter' ? 'dc' : 'proto'));
     const itLabel = it === 'Residential' ? 'Müstakil' : it;
@@ -884,24 +852,141 @@ async function loadProxies() {
       <td><span class="pill ${itCls}">${itLabel}</span></td>
       <td class="mono">${p.latencyMs} ms ${p.bandwidthKbps > 0 ? `<br><span style="color:var(--cyan);font-size:11px">${p.bandwidthKbps} KB/s</span>` : ''}</td>
       <td class="mono"><b>${p.score}</b> <span style="color:var(--mint);font-size:11px">(${p.uptimePercent ?? 0}%)</span><br><span style="color:var(--muted);font-size:10.5px">${p.successCount}✓/${p.failCount}✕ • ${kb}</span></td>
-      <td>${p.anonymity} ${(p.tags || []).map(t => `<span class="pill proto" style="cursor:pointer" title="Click to remove tag" onclick="removeTag('${p.id}','${t}')">${t} ×</span>`).join(' ')} <button class="btn" style="padding:1px 6px;font-size:10px" onclick="addTag('${p.id}')">+tag</button></td>
+      <td>${p.anonymity} ${(p.tags || []).map(t => `<span class="pill proto" style="cursor:pointer" onclick="removeTag('${p.id}','${t}')">${t} ×</span>`).join(' ')} <button class="btn" style="padding:1px 6px;font-size:10px" onclick="addTag('${p.id}')">+tag</button></td>
       <td>${p.countryCode || ''} ${p.country || ''} <span style="color:var(--muted);font-size:11px">${p.isp || p.asn || ''}</span></td>
       <td>${p.source}</td>
       <td style="white-space:nowrap">
         ${p.tier === 'Trash' ? `<button class="btn green" onclick="restoreTrash('${p.id}')">Restore</button>` : `<button class="btn" onclick="checkOne('${p.id}')">Test</button>`}
+        <button class="btn" onclick="sendToLab('${p.id}')" title="Test in Request Lab">Lab</button>
         <button class="btn" onclick="benchmarkOne('${p.id}')" title="Speed & WAF">WAF</button>
-        <button class="btn" onclick="navigator.clipboard.writeText('${p.uriString}')">Copy</button>
         <button class="btn" onclick="pinOne('${p.id}')">Pin</button>
         <button class="btn red" onclick="delOne('${p.id}')">✕</button>
       </td>
-    </tr>
-  `; }).join('');
+    </tr>`;
+  }).join('');
+}
+
+function sendToLab(id) {
+  document.getElementById('labMode').value = 'proxy';
+  document.getElementById('labProxyId').value = id;
+  showTab('lab', document.querySelectorAll('nav.side-nav button')[1]);
+  updateLabSnippets();
+}
+
+function setSnippetType(t) { currentSnippet = t; updateLabSnippets(); }
+function updateLabSnippets() {
+  const m = document.getElementById('labMethod').value || 'GET';
+  const u = document.getElementById('labUrl').value || 'http://httpbin.org/headers';
+  const mode = document.getElementById('labMode').value;
+  const pid = document.getElementById('labProxyId').value.trim();
+  const c = document.getElementById('labCountry').value.trim();
+  const it = document.getElementById('labIpType').value.trim().toLowerCase();
+  const tg = document.getElementById('labTag').value.trim();
+  const hdrs = (document.getElementById('labHeaders').value || '').split(/\r?\n/).filter(Boolean);
+  const body = document.getElementById('labBody').value || '';
+
+  let proxyArg = '';
+  if (mode === 'proxy' && pid) proxyArg = pid.replace(/^https:\/\//i, 'http://');
+  else if (mode === 'router') {
+    const parts = ['user'];
+    if (c) parts.push('country-' + c);
+    if (it) parts.push('iptype-' + it);
+    if (tg) parts.push('tag-' + tg);
+    proxyArg = parts.length > 1 ? `http://${parts.join('-')}:pass@127.0.0.1:8888` : 'http://127.0.0.1:8888';
+  }
+
+  let cmd = '';
+  if (currentSnippet === 'curl') {
+    cmd = `curl -i -X ${m} "${u}"`;
+    if (proxyArg) cmd += ` \\\n  -x "${proxyArg}"`;
+    hdrs.forEach(h => cmd += ` \\\n  -H "${h.replace(/"/g, '\\"')}"`);
+    if (body && m !== 'GET' && m !== 'HEAD') cmd += ` \\\n  -d '${body}'`;
+  } else if (currentSnippet === 'wget') {
+    cmd = `wget -qO- --method=${m}`;
+    if (proxyArg) cmd += ` -e use_proxy=yes -e http_proxy="${proxyArg}" -e https_proxy="${proxyArg}"`;
+    hdrs.forEach(h => cmd += ` --header="${h.replace(/"/g, '\\"')}"`);
+    if (body && m !== 'GET' && m !== 'HEAD') cmd += ` --body-data='${body}'`;
+    cmd += ` "${u}"`;
+  } else if (currentSnippet === 'ps') {
+    cmd = `Invoke-WebRequest -Uri "${u}" -Method ${m}`;
+    if (proxyArg) cmd += ` -Proxy "${proxyArg}"`;
+    if (body && m !== 'GET' && m !== 'HEAD') cmd += ` -Body '${body}' -ContentType "application/json"`;
+  } else {
+    cmd = `import requests\nproxies = ${proxyArg ? `{"http": "${proxyArg}", "https": "${proxyArg}"}` : 'None'}\nr = requests.request("${m}", "${u}", proxies=proxies)\nprint(r.status_code, r.text[:500])`;
+  }
+  document.getElementById('labSnippet').textContent = cmd;
+}
+function copySnippet() { navigator.clipboard.writeText(document.getElementById('labSnippet').textContent); }
+
+async function sendLabRequest() {
+  const meta = document.getElementById('labRespMeta');
+  meta.textContent = 'Sending...';
+  const res = await api('/api/request-lab/send', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      method: document.getElementById('labMethod').value,
+      url: document.getElementById('labUrl').value,
+      mode: document.getElementById('labMode').value,
+      proxyId: document.getElementById('labProxyId').value,
+      country: document.getElementById('labCountry').value,
+      ipType: document.getElementById('labIpType').value,
+      tag: document.getElementById('labTag').value,
+      headers: document.getElementById('labHeaders').value,
+      body: document.getElementById('labBody').value
+    })
+  });
+  if (!res) { meta.textContent = 'Error'; return; }
+  meta.textContent = `HTTP ${res.statusCode} • ${res.latencyMs} ms`;
+  meta.className = 'badge ' + (res.success && res.statusCode >= 200 && res.statusCode < 400 ? 'ok' : 'off');
+  document.getElementById('labResponse').textContent = (res.headers ? res.headers + '\n\n' : '') + (res.body || '');
+}
+
+async function loadAnalytics() {
+  const a = await api('/api/analytics');
+  if (!a) return;
+  const pts = a.telemetry || [];
+  if (pts.length > 0) {
+    const w = 520, h = 130, maxW = Math.max(10, ...pts.map(p => p.workingCount));
+    const poly = pts.map((p, i) => {
+      const x = pts.length === 1 ? w / 2 : (i / (pts.length - 1)) * (w - 20) + 10;
+      const y = h - 15 - (p.workingCount / maxW) * (h - 30);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(' ');
+    document.getElementById('telemetrySvg').innerHTML = `
+      <svg viewBox="0 0 ${w} ${h}" style="width:100%;height:140px;background:var(--input-bg);border-radius:8px;border:1px solid var(--border)">
+        <polyline fill="none" stroke="var(--mint)" stroke-width="2.5" points="${poly}"/>
+        <text x="12" y="18" fill="var(--muted)" font-size="11" font-family="monospace">Working Trend (latest: ${pts[pts.length-1].workingCount} | avg ${pts[pts.length-1].avgLatencyMs}ms)</text>
+      </svg>`;
+  } else {
+    document.getElementById('telemetrySvg').innerHTML = '<div class="hint">Telemetry samples are collected every 1 minute.</div>';
+  }
+
+  document.getElementById('topProxiesRows').innerHTML = (a.topProxies || []).map(p => `
+    <tr><td><code>${p.address}</code></td><td><span class="pill proto">${p.ipType}</span></td><td>${p.countryCode || '-'}</td>
+    <td class="mono">${p.uptimePercent}% (${p.successCount}/${p.failCount})</td><td class="mono">${(p.totalBytesTransferred/1024).toFixed(1)} KB</td></tr>
+  `).join('') || '<tr><td colspan="5" class="hint">No traffic stats yet.</td></tr>';
+
+  document.getElementById('countryMatrix').innerHTML = (a.countryMatrix || []).map(c => `
+    <div class="matrix-cell" onclick="filterByCountry('${c.country}')">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+        <b style="font-size:15px">${c.country}</b><span class="pill alive">${c.total}</span>
+      </div>
+      <div class="mono" style="font-size:11px;color:var(--muted)">MOB:${c.mobile} • RES:${c.residential} • DC:${c.datacenter} • ${c.avgLatencyMs}ms</div>
+    </div>
+  `).join('') || '<div class="hint">No working proxies with GeoIP yet.</div>';
+}
+
+function filterByCountry(cc) {
+  document.getElementById('fCountry').value = cc === '??' ? '' : cc;
+  setTier('working', document.getElementById('tier-working'));
+  showTab('pool', document.querySelectorAll('nav.side-nav button')[0]);
 }
 
 async function importProxies() {
   const text = document.getElementById('importBox').value;
   const protocol = document.getElementById('importProto').value;
-  const res = await api('/api/proxies/import', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text, protocol }) });
+  const vip = document.getElementById('importVip').checked;
+  const res = await api('/api/proxies/import', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ text, protocol, vip }) });
   if (res) { document.getElementById('importBox').value = ''; loadProxies(); refreshSummary(); }
 }
 async function checkAll(onlyUnchecked) { await api(`/api/proxies/check-all?onlyUnchecked=${onlyUnchecked}`, { method:'POST' }); refreshSummary(); }
@@ -910,68 +995,55 @@ async function benchmarkOne(id) { await api(`/api/proxies/benchmark?id=${encodeU
 async function benchmarkTop() { await api('/api/proxies/benchmark', { method:'POST' }); loadProxies(); }
 async function pinOne(id) { await api(`/api/proxies/pin?id=${encodeURIComponent(id)}`, { method:'POST' }); loadProxies(); }
 async function delOne(id) { await api(`/api/proxies?id=${encodeURIComponent(id)}`, { method:'DELETE' }); loadProxies(); refreshSummary(); }
+async function banFromLog(id) { await api(`/api/proxies/ban?id=${encodeURIComponent(id)}`, { method:'POST' }); loadRouter(); refreshSummary(); }
 async function cleanDead() { await api('/api/proxies/clean-dead', { method:'POST' }); loadProxies(); refreshSummary(); }
-async function recoverQuarantined() { const r = await api('/api/proxies/recover-quarantined', { method:'POST' }); if (r) alert(`Quarantine recovery: checked ${r.checked}, recovered ${r.recovered}`); loadProxies(); refreshSummary(); }
-async function pruneExpired() { const r = await api('/api/proxies/prune-expired', { method:'POST' }); if (r) alert(`Pruned ${r.pruned} expired dead proxies.`); loadProxies(); refreshSummary(); }
-async function addTag(id) { const tag = prompt('Enter custom tag (e.g. residential, fast-tr):'); if (!tag) return; await api('/api/proxies/tag', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id, tag, action:'add' }) }); loadProxies(); }
+async function recoverQuarantined() { const r = await api('/api/proxies/recover-quarantined', { method:'POST' }); if (r) alert(`Checked ${r.checked}, recovered ${r.recovered}`); loadProxies(); refreshSummary(); }
+async function pruneExpired() { const r = await api('/api/proxies/prune-expired', { method:'POST' }); if (r) alert(`Pruned ${r.pruned} expired.`); loadProxies(); refreshSummary(); }
+async function addTag(id) { const tag = prompt('Enter custom tag:'); if (!tag) return; await api('/api/proxies/tag', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id, tag, action:'add' }) }); loadProxies(); }
 async function removeTag(id, tag) { await api('/api/proxies/tag', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id, tag, action:'remove' }) }); loadProxies(); }
 async function restoreBackup() {
-  const file = document.getElementById('restoreFile').files[0];
-  if (!file) { alert('Select a .json backup file first.'); return; }
-  const json = await file.text();
-  const merge = document.getElementById('restoreMerge').checked;
-  const r = await api('/api/proxies/restore', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ json, merge }) });
-  if (r) { alert(`Restored: ${r.addedProxies} proxies, ${r.mergedSources} sources.`); loadProxies(); refreshSummary(); }
+  const file = document.getElementById('restoreFile').files[0]; if (!file) return;
+  const r = await api('/api/proxies/restore', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ json: await file.text(), merge: document.getElementById('restoreMerge').checked }) });
+  if (r) { alert(`Restored: ${r.addedProxies} proxies.`); loadProxies(); refreshSummary(); }
 }
 async function toggleRouter() { await api('/api/router/toggle', { method:'POST' }); refreshSummary(); }
 async function toggleWorker(key) { await api('/api/settings/toggle?key=' + key, { method:'POST' }); refreshSummary(); }
 async function toggleSystemProxy() { await api('/api/system-proxy/toggle?enable=' + (!window._sysProxyOn), { method:'POST' }); refreshSummary(); }
 
 async function loadSources() {
-  const list = await api('/api/sources');
-  if (!list) return;
+  const list = await api('/api/sources'); if (!list) return;
   document.getElementById('sourceRows').innerHTML = list.map((s, idx) => `
-    <tr><td><b>${s.name}</b> <span style="font-size:11px;color:var(--muted)">(${s.format || 'Auto'})</span></td><td><span class="pill proto">${s.defaultProtocol}</span></td>
+    <tr><td><b>${s.name}</b></td><td><span class="pill proto">${s.defaultProtocol}</span></td>
     <td><code>${s.url}</code></td><td class="mono">${s.lastFoundCount} / <b style="color:var(--mint)">${s.aliveCount || 0}</b></td><td class="mono">${s.yieldPercent || 0}%</td><td><span class="pill ${s.enabled ? 'alive' : 'dead'}">${s.enabled ? 'ON' : 'OFF'}</span></td>
-    <td style="white-space:nowrap">
-      <button class="btn" onclick="fetchOneSource(${idx})" title="Fetch Now">Fetch</button>
-      <button class="btn" onclick="toggleSource(${idx})" title="Enable/Disable">Toggle</button>
-      <button class="btn red" onclick="delSource(${idx})" title="Delete">✕</button>
-    </td></tr>
+    <td style="white-space:nowrap"><button class="btn" onclick="fetchOneSource(${idx})">Fetch</button> <button class="btn" onclick="toggleSource(${idx})">Toggle</button> <button class="btn red" onclick="delSource(${idx})">✕</button></td></tr>
   `).join('');
 }
 async function discoverLocalTunnels() { await api('/api/finder/local-tunnels', { method:'POST' }); loadProxies(); refreshSummary(); }
 async function scanCidr() {
-  const cidr = document.getElementById('cidrInput').value.trim();
-  const ports = document.getElementById('cidrPorts').value.trim();
+  const cidr = document.getElementById('cidrInput').value.trim(), ports = document.getElementById('cidrPorts').value.trim();
   if (!cidr) return;
   await api(`/api/finder/scan-cidr?cidr=${encodeURIComponent(cidr)}&ports=${encodeURIComponent(ports)}&autoCheck=true`, { method:'POST' });
   loadProxies(); refreshSummary();
 }
 async function bulkAddSources() {
-  const urls = document.getElementById('bulkSrcBox').value;
-  const protocol = document.getElementById('bulkSrcProto').value;
+  const urls = document.getElementById('bulkSrcBox').value, protocol = document.getElementById('bulkSrcProto').value;
   if (!urls.trim()) return;
   await api('/api/sources/bulk', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ urls, protocol }) });
-  document.getElementById('bulkSrcBox').value = '';
-  loadSources();
+  document.getElementById('bulkSrcBox').value = ''; loadSources();
 }
 async function fetchOneSource(idx) { await api('/api/sources/fetch-one?index=' + idx, { method:'POST' }); loadSources(); loadProxies(); refreshSummary(); }
 async function resetDefaultSources() { await api('/api/sources/reset-defaults', { method:'POST' }); loadSources(); }
 async function addSource() {
-  const name = document.getElementById('srcName').value.trim() || 'Custom';
-  const url = document.getElementById('srcUrl').value.trim();
-  const defaultProtocol = document.getElementById('srcProto').value;
+  const name = document.getElementById('srcName').value.trim() || 'Custom', url = document.getElementById('srcUrl').value.trim(), defaultProtocol = document.getElementById('srcProto').value;
   if (!url) return;
   await api('/api/sources', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name, url, defaultProtocol, enabled: true }) });
-  document.getElementById('srcUrl').value = '';
-  loadSources();
+  document.getElementById('srcUrl').value = ''; loadSources();
 }
 async function toggleSource(idx) { await api('/api/sources/toggle?index=' + idx, { method:'POST' }); loadSources(); }
 async function delSource(idx) { await api('/api/sources/' + idx, { method:'DELETE' }); loadSources(); }
+
 async function loadSettings() {
-  const s = await api('/api/summary');
-  const r = await api('/api/router');
+  const s = await api('/api/summary'), r = await api('/api/router');
   if (!s || !s.settings) return;
   document.getElementById('sTestUrl').value = s.settings.testUrl || '';
   document.getElementById('sConc').value = s.settings.checkConcurrency;
@@ -991,6 +1063,11 @@ async function loadSettings() {
   document.getElementById('sDeadRet').value = s.settings.deadRetentionHours ?? 24;
   document.getElementById('sApiKey').value = s.settings.webApiKey || '';
   document.getElementById('sWebhook').value = s.settings.webhookUrl || '';
+  document.getElementById('sMaxLat').value = s.settings.maxAllowedLatencyMs || 0;
+  document.getElementById('sExclMitm').checked = !!s.settings.excludeTlsMitm;
+  document.getElementById('sReqCfOk').checked = !!s.settings.requireCfOkInRouter;
+  document.getElementById('sSchedMin').value = s.settings.scheduledExportMinutes || 0;
+  document.getElementById('sSchedPath').value = s.settings.scheduledExportPath || 'data/exports/working.txt';
   const st = await api('/api/system/startup');
   if (st) document.getElementById('sWinStartup').checked = !!st.enabled;
   if (r && r.config) {
@@ -1007,10 +1084,10 @@ async function loadSettings() {
     document.getElementById('sDirectFb').checked = !!r.config.fallbackToDirectOnEmpty;
   }
 }
+
 async function saveSettings() {
   await api('/api/settings', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
     testUrl: document.getElementById('sTestUrl').value,
-    checkConcurrency: +document.getElementById('sConc').value,
     checkTimeoutMs: +document.getElementById('sTimeout').value,
     autoFindEnabled: document.getElementById('sAutoFindOn').checked,
     autoTestEnabled: document.getElementById('sAutoTestOn').checked,
@@ -1021,10 +1098,13 @@ async function saveSettings() {
     discoveredCheckIntervalMinutes: +document.getElementById('sDiscInt').value,
     discoveredCheckConcurrency: +document.getElementById('sDiscThreads').value,
     trashAfterFails: +document.getElementById('sTrashFails').value,
-    healthCheckIntervalMinutes: +document.getElementById('sHealth').value,
-    quarantineAfterFails: +document.getElementById('sQuarantine').value,
     quarantineRecoverMinutes: +document.getElementById('sQRecover').value,
     deadRetentionHours: +document.getElementById('sDeadRet').value,
+    maxAllowedLatencyMs: +document.getElementById('sMaxLat').value,
+    excludeTlsMitm: document.getElementById('sExclMitm').checked,
+    requireCfOkInRouter: document.getElementById('sReqCfOk').checked,
+    scheduledExportMinutes: +document.getElementById('sSchedMin').value,
+    scheduledExportPath: document.getElementById('sSchedPath').value,
     webApiKey: document.getElementById('sApiKey').value,
     webhookUrl: document.getElementById('sWebhook').value,
     maxRetries: +document.getElementById('sRetries').value,
@@ -1040,10 +1120,11 @@ async function saveSettings() {
     fallbackToDirectOnEmpty: document.getElementById('sDirectFb').checked
   }) });
   refreshSummary();
+  alert('Settings saved!');
 }
+
 async function loadEmulation() {
-  const e = await api('/api/emulation');
-  if (!e) return;
+  const e = await api('/api/emulation'); if (!e) return;
   document.getElementById('emIntercept').checked = e.interceptInRouter;
   document.getElementById('emHttpbin').checked = e.emulateHttpBin;
   document.getElementById('emIpify').checked = e.emulateIpify;
@@ -1064,51 +1145,72 @@ async function saveEmulation() {
     emulateIpApi: document.getElementById('emIpApi').checked,
     emulateOpenAi: document.getElementById('emOpenAi').checked,
     emulateProxyProviders: document.getElementById('emProviders').checked
-  }) });
-  loadEmulation();
+  }) }); loadEmulation();
 }
 async function addMock() {
   await api('/api/emulation/mocks', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
-    name: document.getElementById('mkName').value || 'Mock',
-    hostPattern: document.getElementById('mkHost').value || '*',
-    pathPattern: document.getElementById('mkPath').value || '/mock',
-    statusCode: +document.getElementById('mkCode').value || 200,
-    contentType: 'application/json',
-    body: document.getElementById('mkBody').value || '{}'
-  }) });
-  loadEmulation();
+    name: document.getElementById('mkName').value || 'Mock', hostPattern: document.getElementById('mkHost').value || '*',
+    pathPattern: document.getElementById('mkPath').value || '/mock', statusCode: +document.getElementById('mkCode').value || 200,
+    contentType: 'application/json', body: document.getElementById('mkBody').value || '{}'
+  }) }); loadEmulation();
 }
 async function delMock(id) { await api('/api/emulation/mocks/' + id, { method:'DELETE' }); loadEmulation(); }
 async function runFinder(autoCheck) { await api(`/api/finder/run?autoCheck=${autoCheck}`, { method:'POST' }); loadSources(); loadProxies(); refreshSummary(); }
 
 async function loadRouter() {
-  const r = await api('/api/router');
-  if (!r) return;
+  const r = await api('/api/router'); if (!r) return;
   document.getElementById('rStrategy').value = r.config.strategy;
   document.getElementById('rSuccRate').textContent = (r.stats.successRatePercent ?? 100) + '%';
   document.getElementById('rAvgLat').textContent = (r.stats.avgLatencyMs ?? 0) + ' ms';
   document.getElementById('rBlocked').textContent = r.stats.blockedRequests ?? 0;
   document.getElementById('rTopDomains').innerHTML = (r.stats.topDomains || []).map(d => `<code>${d.domain}</code> (${d.hits})`).join(', ') || '-';
+  document.getElementById('gwList').innerHTML = (r.config.virtualGateways || []).map(g =>
+    `<div><code>:${g.port}</code> <b>${g.name}</b> → ${g.countryCode || 'ANY'} ${g.requiredIpType || ''} ${g.requiredTag || ''} <button class="btn red" style="padding:2px 6px" onclick="delGateway(${g.port})">✕</button></div>`
+  ).join('') || 'No virtual gateway ports.';
   document.getElementById('rulesList').innerHTML = (r.config.rules || []).map(ru =>
-    `<div><code>${ru.domainPattern}</code> → ${ru.direct ? 'DIRECT' : (ru.countryCode || 'ANY')} <button class="btn red" style="padding:2px 6px" onclick="delRule('${ru.id}')">✕</button></div>`
+    `<div><code>${ru.domainPattern}</code> → ${ru.direct ? 'DIRECT' : (ru.countryCode || 'ANY')} ${ru.requiredIpType || ''} <button class="btn red" style="padding:2px 6px" onclick="delRule('${ru.id}')">✕</button></div>`
   ).join('') || 'No custom rules.';
-  document.getElementById('logRows').innerHTML = (r.stats.recentLogs || []).map(l => `
+
+  const fs = document.getElementById('logFilterStatus').value;
+  const fq = (document.getElementById('logFilterQuery').value || '').toLowerCase();
+  const logs = (r.stats.recentLogs || []).filter(l => {
+    if (fs === 'ok' && !l.success) return false;
+    if (fs === 'fail' && l.success) return false;
+    if (fq && !(l.targetHost || '').toLowerCase().includes(fq) && !(l.upstreamProxy || '').toLowerCase().includes(fq)) return false;
+    return true;
+  });
+  document.getElementById('logRows').innerHTML = logs.map(l => `
     <tr><td class="mono">${new Date(l.timestampUtc).toLocaleTimeString()}</td><td>${l.clientProtocol}</td>
     <td><code>${l.targetHost}</code></td><td><code>${l.upstreamProxy}</code></td>
     <td><span class="pill ${l.success ? 'alive' : 'dead'}">${l.success ? 'OK' : 'FAIL'}</span></td>
-    <td class="mono">${l.latencyMs} ms</td><td class="mono">${l.bytesTransferred} B</td></tr>
+    <td class="mono">${l.latencyMs} ms</td><td class="mono">${l.bytesTransferred} B</td>
+    <td>${l.upstreamProxy && l.upstreamProxy.includes('://') ? `<button class="btn red" style="padding:2px 7px" onclick="banFromLog('${l.upstreamProxy}')">Ban</button>` : ''}</td></tr>
   `).join('');
 }
+
+async function addGateway() {
+  const port = +document.getElementById('gwPort').value; if (!port) return;
+  await api('/api/router/gateways', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+    port, name: document.getElementById('gwName').value || 'GW-' + port,
+    countryCode: document.getElementById('gwCountry').value || null,
+    requiredIpType: document.getElementById('gwIpType').value || null,
+    requiredTag: document.getElementById('gwTag').value || null, enabled: true
+  }) }); loadRouter();
+}
+async function delGateway(port) { await api('/api/router/gateways/' + port, { method:'DELETE' }); loadRouter(); }
 async function saveStrategy() { await api('/api/router/strategy?strategy=' + document.getElementById('rStrategy').value, { method:'POST' }); refreshSummary(); }
 async function addRule() {
-  const ipt = document.getElementById('ruleIpType').value || null;
-  await api('/api/router/rules', { method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ domainPattern: document.getElementById('ruleDomain').value || '*', countryCode: document.getElementById('ruleCountry').value || null, requiredIpType: ipt, requiredTag: document.getElementById('ruleTag').value || null, direct: document.getElementById('ruleDirect').checked }) });
-  loadRouter();
+  await api('/api/router/rules', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+    domainPattern: document.getElementById('ruleDomain').value || '*',
+    countryCode: document.getElementById('ruleCountry').value || null,
+    requiredIpType: document.getElementById('ruleIpType').value || null,
+    requiredTag: document.getElementById('ruleTag').value || null,
+    direct: document.getElementById('ruleDirect').checked
+  }) }); loadRouter();
 }
 async function delRule(id) { await api('/api/router/rules/' + id, { method:'DELETE' }); loadRouter(); }
 async function toggleWinStartup(enable) { await api('/api/system/startup?enable=' + enable, { method:'POST' }); }
-async function testWebhook() { const r = await api('/api/settings/test-webhook', { method:'POST' }); alert(r ? 'Webhook ping sent!' : 'Failed (check Webhook URL)'); }
+async function testWebhook() { const r = await api('/api/settings/test-webhook', { method:'POST' }); alert(r ? 'Webhook ping sent!' : 'Failed'); }
 async function testRoute() {
   const url = document.getElementById('testRouteUrl').value || 'http://httpbin.org/ip';
   const r = await api('/api/router/test-route', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ url }) });
@@ -1122,7 +1224,7 @@ try {
   });
 } catch {}
 
-refreshSummary(); loadProxies();
+refreshSummary(); loadProxies(); updateLabSnippets();
 setInterval(() => { refreshSummary(); if (!document.getElementById('tab-router').classList.contains('hidden')) loadRouter(); }, 2500);
 </script>
 </body>

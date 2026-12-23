@@ -171,6 +171,27 @@ public class RouterConfig
     public bool FallbackToDirectOnEmpty { get; set; } = false;
     public List<string> BlockedDomains { get; set; } = new();
     public List<RoutingRule> Rules { get; set; } = new();
+    public List<VirtualGatewayConfig> VirtualGateways { get; set; } = new();
+}
+
+public class VirtualGatewayConfig
+{
+    public int Port { get; set; }
+    public string Name { get; set; } = "Gateway";
+    public string? CountryCode { get; set; }
+    public ProxyIpType? RequiredIpType { get; set; }
+    public string? RequiredTag { get; set; }
+    public bool Enabled { get; set; } = true;
+}
+
+public class TelemetryPoint
+{
+    public DateTime TimestampUtc { get; set; } = DateTime.UtcNow;
+    public int WorkingCount { get; set; }
+    public int DiscoveredCount { get; set; }
+    public int TrashCount { get; set; }
+    public int AvgLatencyMs { get; set; }
+    public double SuccessRatePercent { get; set; }
 }
 
 public class RouterRequestLog
@@ -204,5 +225,10 @@ public class PoolSettings
     public int DeadRetentionHours { get; set; } = 24;
     public string WebApiKey { get; set; } = string.Empty;
     public string WebhookUrl { get; set; } = string.Empty;
+    public int MaxAllowedLatencyMs { get; set; } = 0;
+    public bool ExcludeTlsMitm { get; set; } = false;
+    public bool RequireCfOkInRouter { get; set; } = false;
+    public int ScheduledExportMinutes { get; set; } = 0;
+    public string ScheduledExportPath { get; set; } = "data/exports/working.txt";
     public string TestUrl { get; set; } = "http://httpbin.org/headers";
 }

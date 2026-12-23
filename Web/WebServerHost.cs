@@ -133,6 +133,12 @@ public class WebServerHost
             if (root.TryGetProperty("allowLan", out var p9)) _pool.Router.AllowLan = p9.GetBoolean();
             if (root.TryGetProperty("webApiKey", out var p10)) _pool.Settings.WebApiKey = (p10.GetString() ?? "").Trim();
             if (root.TryGetProperty("webhookUrl", out var p10b)) _pool.Settings.WebhookUrl = (p10b.GetString() ?? "").Trim();
+            if (root.TryGetProperty("maxAllowedLatencyMs", out var p10c)) _pool.Settings.MaxAllowedLatencyMs = Math.Clamp(p10c.GetInt32(), 0, 30000);
+            if (root.TryGetProperty("excludeTlsMitm", out var p10d)) _pool.Settings.ExcludeTlsMitm = p10d.GetBoolean();
+            if (root.TryGetProperty("requireCfOkInRouter", out var p10e)) _pool.Settings.RequireCfOkInRouter = p10e.GetBoolean();
+            if (root.TryGetProperty("scheduledExportMinutes", out var p10f)) _pool.Settings.ScheduledExportMinutes = Math.Clamp(p10f.GetInt32(), 0, 1440);
+            if (root.TryGetProperty("scheduledExportPath", out var p10g) && !string.IsNullOrWhiteSpace(p10g.GetString()))
+                _pool.Settings.ScheduledExportPath = p10g.GetString()!.Trim();
             if (root.TryGetProperty("requireAuth", out var p11)) _pool.Router.RequireAuth = p11.GetBoolean();
             if (root.TryGetProperty("authUsername", out var p12)) _pool.Router.AuthUsername = (p12.GetString() ?? "").Trim();
             if (root.TryGetProperty("authPassword", out var p13)) _pool.Router.AuthPassword = p13.GetString() ?? "";
@@ -218,9 +224,18 @@ public class WebServerHost
             using var doc = await JsonDocument.ParseAsync(req.Body);
             var text = doc.RootElement.TryGetProperty("text", out var t) ? (t.GetString() ?? "") : "";
             var protoStr = doc.RootElement.TryGetProperty("protocol", out var p) ? (p.GetString() ?? "Http") : "Http";
+            bool isVip = doc.RootElement.TryGetProperty("vip", out var vEl) && vEl.GetBoolean();
             Enum.TryParse<ProxyProtocol>(protoStr, true, out var proto);
 
-            var parsed = ProxyFinder.ParseText(text, proto, "web-import");
+            var parsed = ProxyFinder.ParseText(text, proto, isVip ? "vip-import" : "web-import");
+            if (isVip)
+            {
+                foreach (var item in parsed)
+                {
+                    item.Pinned = true;
+                    if (!item.Tags.Contains("vip")) item.Tags.Add("vip");
+                }
+            }
             int added = _pool.UpsertRange(parsed);
             return Results.Ok(new { Parsed = parsed.Count, Added = added });
         });
@@ -319,6 +334,11 @@ public class WebServerHost
             return _pool.RestoreFromTrash(id) ? Results.Ok() : Results.NotFound();
         });
 
+        _app.MapPost("/api/proxies/ban", (string id) =>
+        {
+            return _pool.BanToTrash(id) ? Results.Ok() : Results.NotFound();
+        });
+
         _app.MapPost("/api/proxies/check-tier", (string tier) =>
         {
             if (Interlocked.CompareExchange(ref _isCheckingBatch, 1, 0) != 0)
@@ -350,15 +370,141 @@ public class WebServerHost
             return Results.Accepted(value: new { Tier = tier, Queued = targets.Count });
         });
 
-        _app.MapGet("/api/proxies/export", (string? format) =>
+        _app.MapGet("/api/proxies/export", (string? format, string? tier, string? country, string? ipType, string? tag) =>
         {
-            var alive = _pool.GetAlive();
-            if (string.Equals(format, "json", StringComparison.OrdinalIgnoreCase))
-                return Results.Json(alive);
+            var fmt = (format ?? "uri").ToLowerInvariant();
+            var content = _pool.ExportFormatted(fmt, tier ?? "working", country, ipType, tag);
+            var mime = fmt == "json" ? "application/json" : fmt == "csv" ? "text/csv" : fmt == "proxifier" ? "application/xml" : "text/plain";
+            return Results.Text(content, mime, Encoding.UTF8);
+        });
 
-            var sb = new StringBuilder();
-            foreach (var p in alive) sb.AppendLine(p.UriString);
-            return Results.Text(sb.ToString(), "text/plain");
+        // Analytics & Country x IP Type Matrix (Items 4 & 5)
+        _app.MapGet("/api/analytics", () =>
+        {
+            var working = _pool.GetWorking();
+            var matrix = working
+                .GroupBy(p => string.IsNullOrWhiteSpace(p.CountryCode) ? "??" : p.CountryCode.ToUpperInvariant())
+                .Select(g => new
+                {
+                    Country = g.Key,
+                    Total = g.Count(),
+                    Mobile = g.Count(x => x.IpType == ProxyIpType.Mobile),
+                    Residential = g.Count(x => x.IpType == ProxyIpType.Residential),
+                    Datacenter = g.Count(x => x.IpType == ProxyIpType.Datacenter),
+                    AvgLatencyMs = (int)g.Average(x => x.LatencyMs)
+                })
+                .OrderByDescending(x => x.Total)
+                .Take(20)
+                .ToList();
+
+            var topTraffic = _pool.GetAll()
+                .Where(p => p.TotalBytesTransferred > 0 || p.SuccessCount > 0)
+                .OrderByDescending(p => p.TotalBytesTransferred)
+                .ThenByDescending(p => p.SuccessCount)
+                .Take(10)
+                .Select(p => new { p.Address, p.Protocol, p.IpType, p.CountryCode, p.SuccessCount, p.FailCount, p.UptimePercent, p.TotalBytesTransferred })
+                .ToList();
+
+            return Results.Ok(new
+            {
+                Telemetry = _pool.TelemetryHistory.ToList(),
+                CountryMatrix = matrix,
+                TopProxies = topTraffic
+            });
+        });
+
+        // Raw Request Lab (Item 2)
+        _app.MapPost("/api/request-lab/send", async (HttpRequest req) =>
+        {
+            using var doc = await JsonDocument.ParseAsync(req.Body);
+            var root = doc.RootElement;
+            var methodStr = root.TryGetProperty("method", out var mEl) ? (mEl.GetString() ?? "GET") : "GET";
+            var targetUrl = root.TryGetProperty("url", out var uEl) ? (uEl.GetString() ?? "http://httpbin.org/headers") : "http://httpbin.org/headers";
+            var headersRaw = root.TryGetProperty("headers", out var hEl) ? (hEl.GetString() ?? "") : "";
+            var bodyRaw = root.TryGetProperty("body", out var bEl) ? (bEl.GetString() ?? "") : "";
+            var mode = root.TryGetProperty("mode", out var mdEl) ? (mdEl.GetString() ?? "router") : "router";
+            var proxyId = root.TryGetProperty("proxyId", out var pidEl) ? pidEl.GetString() : null;
+            var country = root.TryGetProperty("country", out var cEl) ? cEl.GetString() : null;
+            var ipType = root.TryGetProperty("ipType", out var itEl) ? itEl.GetString() : null;
+            var tag = root.TryGetProperty("tag", out var tgEl) ? tgEl.GetString() : null;
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            try
+            {
+                var handler = new HttpClientHandler { UseProxy = false };
+                if (mode == "proxy" && !string.IsNullOrWhiteSpace(proxyId))
+                {
+                    var p = _pool.GetAll().FirstOrDefault(x => x.Id.Equals(proxyId, StringComparison.OrdinalIgnoreCase));
+                    if (p != null)
+                    {
+                        var scheme = p.Protocol == ProxyProtocol.Https ? "http" : p.Protocol.ToString().ToLowerInvariant();
+                        var wp = new System.Net.WebProxy($"{scheme}://{p.Host}:{p.Port}");
+                        if (!string.IsNullOrWhiteSpace(p.Username))
+                            wp.Credentials = new System.Net.NetworkCredential(p.Username, p.Password ?? "");
+                        handler.Proxy = wp;
+                        handler.UseProxy = true;
+                    }
+                }
+                else if (mode != "direct")
+                {
+                    var wp = new System.Net.WebProxy($"http://127.0.0.1:{_pool.Router.HttpPort}");
+                    var userParts = new List<string> { string.IsNullOrWhiteSpace(_pool.Router.AuthUsername) ? "lab" : _pool.Router.AuthUsername };
+                    if (!string.IsNullOrWhiteSpace(country)) userParts.Add($"country-{country.Trim()}");
+                    if (!string.IsNullOrWhiteSpace(ipType)) userParts.Add($"iptype-{ipType.Trim().ToLowerInvariant()}");
+                    if (!string.IsNullOrWhiteSpace(tag)) userParts.Add($"tag-{tag.Trim()}");
+                    if (userParts.Count > 1 || _pool.Router.RequireAuth)
+                        wp.Credentials = new System.Net.NetworkCredential(string.Join("-", userParts), _pool.Router.AuthPassword ?? "");
+                    handler.Proxy = wp;
+                    handler.UseProxy = true;
+                }
+
+                using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+                using var msg = new HttpRequestMessage(new HttpMethod(methodStr.ToUpperInvariant()), targetUrl);
+                foreach (var line in headersRaw.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var idx = line.IndexOf(':');
+                    if (idx > 0)
+                        msg.Headers.TryAddWithoutValidation(line[..idx].Trim(), line[(idx + 1)..].Trim());
+                }
+                if (!string.IsNullOrEmpty(bodyRaw) && methodStr != "GET" && methodStr != "HEAD")
+                    msg.Content = new StringContent(bodyRaw, Encoding.UTF8, "application/json");
+
+                var resp = await http.SendAsync(msg);
+                var respBody = await resp.Content.ReadAsStringAsync();
+                var respHeaders = string.Join("\n", resp.Headers.Select(h => $"{h.Key}: {string.Join(", ", h.Value)}"));
+                return Results.Ok(new
+                {
+                    Success = true,
+                    StatusCode = (int)resp.StatusCode,
+                    LatencyMs = sw.ElapsedMilliseconds,
+                    Headers = respHeaders,
+                    Body = respBody.Length > 16000 ? respBody[..16000] : respBody
+                });
+            }
+            catch (Exception ex)
+            {
+                return Results.Ok(new { Success = false, StatusCode = 0, LatencyMs = sw.ElapsedMilliseconds, Headers = "", Body = ex.Message });
+            }
+        });
+
+        // Multi-Port Virtual Gateways (Item 11)
+        _app.MapPost("/api/router/gateways", async (HttpRequest req) =>
+        {
+            var gw = await JsonSerializer.DeserializeAsync<VirtualGatewayConfig>(req.Body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (gw == null || gw.Port <= 0) return Results.BadRequest();
+            _pool.Router.VirtualGateways.RemoveAll(g => g.Port == gw.Port);
+            _pool.Router.VirtualGateways.Add(gw);
+            _pool.Save();
+            if (_router.IsRunning) { _router.Stop(); _router.Start(); }
+            return Results.Ok(_pool.Router.VirtualGateways);
+        });
+
+        _app.MapDelete("/api/router/gateways/{port:int}", (int port) =>
+        {
+            _pool.Router.VirtualGateways.RemoveAll(g => g.Port == port);
+            _pool.Save();
+            if (_router.IsRunning) { _router.Stop(); _router.Start(); }
+            return Results.Ok(_pool.Router.VirtualGateways);
         });
 
         _app.MapPost("/api/proxies/tag", async (HttpRequest req) =>

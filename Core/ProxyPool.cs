@@ -32,6 +32,7 @@ public class ProxyPool
     public string BgActivity { get; set; } = "Idle";
     public int BgDone { get; set; }
     public int BgTotal { get; set; }
+    public ConcurrentQueue<TelemetryPoint> TelemetryHistory { get; } = new();
 
     public event Action? PoolChanged;
 
@@ -387,6 +388,83 @@ public class ProxyPool
         return true;
     }
 
+    public bool BanToTrash(string id)
+    {
+        if (!_proxies.TryGetValue(id, out var p)) return false;
+        p.IsAlive = false;
+        p.Pinned = false;
+        p.Tier = PoolTier.Trash;
+        p.TrashedAtUtc = DateTime.UtcNow;
+        p.LastError = "Manually banned";
+        p.RecalculateScore();
+        ScheduleSave();
+        PoolChanged?.Invoke();
+        return true;
+    }
+
+    public void RecordTelemetrySnapshot(double successRate)
+    {
+        var all = _proxies.Values.ToList();
+        var working = all.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined).ToList();
+        TelemetryHistory.Enqueue(new TelemetryPoint
+        {
+            TimestampUtc = DateTime.UtcNow,
+            WorkingCount = working.Count,
+            DiscoveredCount = all.Count(p => p.Tier == PoolTier.Discovered),
+            TrashCount = all.Count(p => p.Tier == PoolTier.Trash),
+            AvgLatencyMs = working.Count > 0 ? (int)working.Average(p => p.LatencyMs) : 0,
+            SuccessRatePercent = successRate
+        });
+        while (TelemetryHistory.Count > 60) TelemetryHistory.TryDequeue(out _);
+    }
+
+    public string ExportFormatted(string format, string? tier = "working", string? country = null, string? ipType = null, string? tag = null)
+    {
+        var seq = _proxies.Values.AsEnumerable();
+        if (string.Equals(tier, "discovered", StringComparison.OrdinalIgnoreCase))
+            seq = seq.Where(p => p.Tier == PoolTier.Discovered);
+        else if (string.Equals(tier, "trash", StringComparison.OrdinalIgnoreCase))
+            seq = seq.Where(p => p.Tier == PoolTier.Trash);
+        else if (!string.Equals(tier, "all", StringComparison.OrdinalIgnoreCase))
+            seq = seq.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined);
+
+        if (!string.IsNullOrWhiteSpace(country))
+            seq = seq.Where(p => p.CountryCode.Equals(country, StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrWhiteSpace(ipType) && Enum.TryParse<ProxyIpType>(ipType, true, out var ipt))
+            seq = seq.Where(p => p.IpType == ipt);
+        if (!string.IsNullOrWhiteSpace(tag))
+            seq = seq.Where(p => p.Tags.Any(t => t.Equals(tag.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+        var list = seq.OrderByDescending(p => p.Score).ThenBy(p => p.LatencyMs).ToList();
+
+        switch ((format ?? "uri").ToLowerInvariant())
+        {
+            case "ipport":
+            case "txt":
+                return string.Join(Environment.NewLine, list.Select(p => p.Address));
+            case "uri":
+                return string.Join(Environment.NewLine, list.Select(p => p.UriString));
+            case "csv":
+                var csv = new System.Text.StringBuilder("Address,Protocol,IpType,Country,LatencyMs,Score,Uptime,Tags,Uri\n");
+                foreach (var p in list)
+                    csv.AppendLine($"{p.Address},{p.Protocol},{p.IpType},{p.CountryCode},{p.LatencyMs},{p.Score},{p.UptimePercent},\"{string.Join(";", p.Tags)}\",{p.UriString}");
+                return csv.ToString();
+            case "json":
+                return JsonSerializer.Serialize(list, new JsonSerializerOptions { WriteIndented = true });
+            case "switchyomega":
+                return string.Join(Environment.NewLine, list.Select(p => $"{p.Protocol.ToString().ToUpperInvariant()} {p.Host}:{p.Port}"));
+            case "proxifier":
+                var px = new System.Text.StringBuilder("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<ProxifierProfile><ProxyList>\n");
+                int idx = 100;
+                foreach (var p in list.Take(50))
+                    px.AppendLine($"  <Proxy id=\"{idx++}\" type=\"{(p.Protocol == ProxyProtocol.Socks5 ? "SOCKS5" : p.Protocol == ProxyProtocol.Socks4 ? "SOCKS4" : "HTTPS")}\"><Address>{p.Host}</Address><Port>{p.Port}</Port></Proxy>");
+                px.AppendLine("</ProxyList></ProxifierProfile>");
+                return px.ToString();
+            default:
+                return string.Join(Environment.NewLine, list.Select(p => p.UriString));
+        }
+    }
+
     public bool AddTag(string id, string tag)
     {
         if (string.IsNullOrWhiteSpace(tag) || !_proxies.TryGetValue(id, out var p)) return false;
@@ -515,6 +593,13 @@ public class ProxyPool
             .Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined)
             .Where(p => excludeIds == null || !excludeIds.Contains(p.Id))
             .AsEnumerable();
+
+        if (Settings.MaxAllowedLatencyMs > 0)
+            candidates = candidates.Where(p => p.LatencyMs <= 0 || p.LatencyMs <= Settings.MaxAllowedLatencyMs);
+        if (Settings.ExcludeTlsMitm)
+            candidates = candidates.Where(p => p.TlsVerified != false && !p.Tags.Any(t => t.Equals("tls_mitm", StringComparison.OrdinalIgnoreCase)));
+        if (Settings.RequireCfOkInRouter)
+            candidates = candidates.Where(p => p.Tags.Any(t => t.Equals("cf_ok", StringComparison.OrdinalIgnoreCase)));
 
         if (requiredProtocol.HasValue)
             candidates = candidates.Where(p => p.Protocol == requiredProtocol.Value);

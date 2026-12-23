@@ -459,6 +459,38 @@ public static class Program
         // 3) Continuous Auto-Finder (fetches new proxies from sources; controlled by AutoFindEnabled)
         _ = StartContinuousPoolExpanderAsync(pool, checker, cts.Token);
 
+        // 4) Telemetry Snapshot (every 1m) & Scheduled Export (Madde 4 & 8)
+        _ = Task.Run(async () =>
+        {
+            var lastExport = DateTime.MinValue;
+            while (!cts.Token.IsCancellationRequested)
+            {
+                try
+                {
+                    var stats = router.GetStats();
+                    double sr = 100.0;
+                    var srProp = stats.GetType().GetProperty("SuccessRatePercent");
+                    if (srProp != null && srProp.GetValue(stats) is double d) sr = d;
+                    pool.RecordTelemetrySnapshot(sr);
+
+                    if (pool.Settings.ScheduledExportMinutes > 0 &&
+                        (DateTime.UtcNow - lastExport).TotalMinutes >= pool.Settings.ScheduledExportMinutes)
+                    {
+                        lastExport = DateTime.UtcNow;
+                        var outPath = Path.IsPathRooted(pool.Settings.ScheduledExportPath)
+                            ? pool.Settings.ScheduledExportPath
+                            : Path.Combine(AppContext.BaseDirectory, pool.Settings.ScheduledExportPath);
+                        Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
+                        await File.WriteAllTextAsync(outPath, pool.ExportFormatted("uri", "working"), cts.Token);
+                    }
+
+                    await Task.Delay(TimeSpan.FromMinutes(1), cts.Token);
+                }
+                catch (OperationCanceledException) { break; }
+                catch { }
+            }
+        }, cts.Token);
+
         Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
         AppDomain.CurrentDomain.ProcessExit += (_, _) => pool.Save();
 

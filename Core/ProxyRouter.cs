@@ -11,6 +11,7 @@ public class ProxyRouter
     private readonly ProxyPool _pool;
     private TcpListener? _httpListener;
     private TcpListener? _socksListener;
+    private readonly List<TcpListener> _virtualListeners = new();
     private CancellationTokenSource? _cts;
 
     private long _totalRequests;
@@ -76,6 +77,18 @@ public class ProxyRouter
             _ = AcceptLoopAsync(_socksListener, isSocks: true, _cts.Token);
         }
 
+        foreach (var gw in _pool.Router.VirtualGateways.Where(g => g.Enabled && g.Port > 0 && g.Port != _pool.Router.HttpPort && g.Port != _pool.Router.SocksPort))
+        {
+            try
+            {
+                var vl = new TcpListener(bindIp, gw.Port);
+                vl.Start();
+                _virtualListeners.Add(vl);
+                _ = AcceptLoopAsync(vl, isSocks: false, _cts.Token, gw);
+            }
+            catch { }
+        }
+
         IsRunning = true;
     }
 
@@ -86,25 +99,27 @@ public class ProxyRouter
         try { _cts?.Cancel(); } catch { }
         try { _httpListener?.Stop(); } catch { }
         try { _socksListener?.Stop(); } catch { }
+        foreach (var vl in _virtualListeners) { try { vl.Stop(); } catch { } }
+        _virtualListeners.Clear();
         _httpListener = null;
         _socksListener = null;
     }
 
-    private async Task AcceptLoopAsync(TcpListener listener, bool isSocks, CancellationToken ct)
+    private async Task AcceptLoopAsync(TcpListener listener, bool isSocks, CancellationToken ct, VirtualGatewayConfig? gateway = null)
     {
         while (!ct.IsCancellationRequested)
         {
             try
             {
                 var client = await listener.AcceptTcpClientAsync(ct);
-                _ = Task.Run(() => isSocks ? HandleSocksClientAsync(client, ct) : HandleHttpClientAsync(client, ct), ct);
+                _ = Task.Run(() => isSocks ? HandleSocksClientAsync(client, ct) : HandleHttpClientAsync(client, ct, gateway), ct);
             }
             catch (OperationCanceledException) { break; }
             catch { }
         }
     }
 
-    private async Task HandleHttpClientAsync(TcpClient client, CancellationToken ct)
+    private async Task HandleHttpClientAsync(TcpClient client, CancellationToken ct, VirtualGatewayConfig? gateway = null)
     {
         Interlocked.Increment(ref _activeConnections);
         Interlocked.Increment(ref _totalRequests);
@@ -181,6 +196,15 @@ public class ProxyRouter
 
                 _domainHits.AddOrUpdate(targetHost, 1, (_, c) => c + 1);
                 var (reqCountry, reqSession, reqProto, reqTag, reqIpType) = ParseCommercialAuthUser(authUser);
+                if (gateway != null)
+                {
+                    if (string.IsNullOrWhiteSpace(reqCountry) && !string.IsNullOrWhiteSpace(gateway.CountryCode))
+                        reqCountry = gateway.CountryCode;
+                    if (string.IsNullOrWhiteSpace(reqTag) && !string.IsNullOrWhiteSpace(gateway.RequiredTag))
+                        reqTag = gateway.RequiredTag;
+                    if (!reqIpType.HasValue && gateway.RequiredIpType.HasValue)
+                        reqIpType = gateway.RequiredIpType;
+                }
 
                 // Check Router-level Service Emulation for plain HTTP requests
                 if (!isConnect && _pool.Emulation.InterceptInRouter)
