@@ -32,6 +32,7 @@ public class ProxyPool
     public string BgActivity { get; set; } = "Idle";
     public int BgDone { get; set; }
     public int BgTotal { get; set; }
+    public int BgConcurrency { get; set; }
     public ConcurrentQueue<TelemetryPoint> TelemetryHistory { get; } = new();
 
     public event Action? PoolChanged;

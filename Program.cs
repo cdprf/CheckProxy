@@ -658,14 +658,16 @@ public static class Program
                     continue;
                 }
 
+                int conc = Math.Clamp(pool.Settings.DiscoveredCheckConcurrency, 1, 300);
                 pool.BgIsRunning = true;
                 pool.BgDone = 0;
                 pool.BgTotal = batch.Count;
+                pool.BgConcurrency = conc;
                 pool.BgActivity = isUnchecked ? "Testing Unchecked" : "Retesting Discovered";
 
                 var res = await checker.CheckBatchAsync(
                     batch,
-                    Math.Clamp(pool.Settings.DiscoveredCheckConcurrency, 1, 300),
+                    conc,
                     pool.Settings.CheckTimeoutMs,
                     pool.Settings.TestUrl,
                     (_, done, _) => { pool.BgDone = done; },

@@ -1039,7 +1039,8 @@ async function refreshSummary() {
     b.className = 'btn ' + (sp.enabled ? 'green' : '');
   }
   const cb = document.getElementById('hdrCheckBadge');
-  cb.textContent = s.isChecking ? `${s.activity || 'Checking'} ${s.checkedCount}/${s.checkTotal}` : (s.activity || 'Idle');
+  const th = s.checkThreads ? ` • ${s.checkThreads}T` : '';
+  cb.textContent = s.isChecking ? `${s.activity || 'Checking'} ${s.checkedCount}/${s.checkTotal}${th}` : (s.activity || 'Idle');
   cb.className = 'badge ' + (s.isChecking ? 'ok' : '');
   if (s.settings) {
     const bf = document.getElementById('btnAutoFind');

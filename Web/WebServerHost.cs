@@ -127,6 +127,7 @@ public class WebServerHost
                 Activity = IsChecking ? "Manual Batch" : _pool.BgActivity,
                 CheckedCount = IsChecking ? CheckedCount : _pool.BgDone,
                 CheckTotal = IsChecking ? CheckTotal : _pool.BgTotal,
+                CheckThreads = IsChecking ? _pool.Settings.CheckConcurrency : _pool.BgConcurrency,
                 Router = _router.GetStats(),
                 Settings = _pool.Settings
             });
