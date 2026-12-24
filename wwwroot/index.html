@@ -279,6 +279,10 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
         <span>API Docs &amp; Keys</span>
       </button>
+      <button onclick="showTab('publishers', this)" data-i18n="nav_pub">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        <span>Sync &amp; Publishers</span>
+      </button>
     </nav>
 
     <div class="rail-panel">
@@ -767,6 +771,58 @@ Accept: application/json</textarea>
           </div>
         </div>
       </section>
+
+      <!-- TAB: SYNC & PUBLISHERS -->
+      <section id="tab-publishers" class="hidden">
+        <div class="card" style="margin-bottom:16px">
+          <h3>Add Periodic Working-Pool Publisher (FTP / SSH-SFTP / Network-SMB / Email / Web POST / MySQL)</h3>
+          <div class="hint" style="margin-bottom:12px">
+            Automatically publishes the verified <b>Working</b> proxy pool on a schedule.
+            For <b>MySQL</b>: Host=DB server, RemotePath=Database name, ExtraParam=Table name.
+            For <b>Email</b>: Host=SMTP server, Username=From/Login, ExtraParam=Recipient email.
+            For <b>Network/SMB</b>: RemotePath=<code>\\server\share\proxies.txt</code> or <code>Z:\proxies.txt</code>.
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px">
+            <div><div class="field-label">Name</div><input id="pubName" placeholder="My Target" style="width:100%"/></div>
+            <div><div class="field-label">Type</div>
+              <select id="pubType" style="width:100%">
+                <option value="WebPost">Web POST Upload</option>
+                <option value="Ftp">FTP Upload</option>
+                <option value="SshSftp">SSH / SFTP Upload</option>
+                <option value="NetworkSmb">Network Drive / SMB</option>
+                <option value="EmailSmtp">Email (SMTP)</option>
+                <option value="MySql">MySQL Table Sync</option>
+              </select>
+            </div>
+            <div><div class="field-label">Interval (min)</div><input id="pubInt" type="number" value="15" style="width:100%"/></div>
+            <div><div class="field-label">Format</div>
+              <select id="pubFmt" style="width:100%">
+                <option value="uri">URI List</option>
+                <option value="ipport">IP:Port</option>
+                <option value="csv">CSV</option>
+                <option value="json">JSON</option>
+              </select>
+            </div>
+            <div><div class="field-label">Host / URL</div><input id="pubHost" placeholder="ftp.example.com or https://..." style="width:100%"/></div>
+            <div><div class="field-label">Port (0=default)</div><input id="pubPort" type="number" value="0" style="width:100%"/></div>
+            <div><div class="field-label">Username</div><input id="pubUser" placeholder="Optional" style="width:100%"/></div>
+            <div><div class="field-label">Password</div><input id="pubPass" type="password" placeholder="Optional" style="width:100%"/></div>
+            <div><div class="field-label">Remote Path / DB / Share</div><input id="pubPath" placeholder="/proxies.txt or db_name" style="width:100%"/></div>
+            <div><div class="field-label">Extra (Table / ToEmail / SSH Cmd / Headers)</div><input id="pubExtra" placeholder="working_proxies or mail@..." style="width:100%"/></div>
+          </div>
+          <div style="display:flex;gap:12px;align-items:center">
+            <label style="font-size:12.5px"><input type="checkbox" id="pubSsl" checked/> Use SSL / TLS</label>
+            <button class="btn green" onclick="addPublisher()">+ Add Publisher Target</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Name</th><th>Type</th><th>Target</th><th>Every</th><th>Status</th><th>Last Run / Result</th><th>Actions</th></tr></thead>
+            <tbody id="pubRows"></tbody>
+          </table>
+        </div>
+      </section>
     </main>
   </div>
 </div>
@@ -779,7 +835,7 @@ let currentLang = 'en';
 const i18n = {
   tr: {
     nav_pool: 'Proxy Havuzu', nav_lab: 'İstek Laboratuvarı', nav_analytics: 'Analitik & Matris',
-    nav_finder: 'Bulucu & Kaynaklar', nav_router: 'Router & Portlar', nav_emu: 'Servis Emülasyonu', nav_settings: 'Ayarlar & Güvenlik', nav_apidocs: 'API Dokümanı & Key',
+    nav_finder: 'Bulucu & Kaynaklar', nav_router: 'Router & Portlar', nav_emu: 'Servis Emülasyonu', nav_settings: 'Ayarlar & Güvenlik', nav_apidocs: 'API Dokümanı & Key', nav_pub: 'Senkronizasyon & Yayın',
     kpi_working: 'Çalışan Havuz (5dk)', kpi_discovered: 'Bulunan IP', kpi_trash: 'Çöp Kutusu (5+ Hata)',
     kpi_latency: 'Ort. Gecikme', kpi_routed: 'Başarılı / Hatalı',
     set_pool: '1. Havuz & Tarama Motoru', set_router: '2. Router & Akıllı Kurallar',
@@ -787,7 +843,7 @@ const i18n = {
   },
   en: {
     nav_pool: 'Proxy Pool', nav_lab: 'Request Lab', nav_analytics: 'Analytics & Matrix',
-    nav_finder: 'Finder & Sources', nav_router: 'Router & Gateways', nav_emu: 'Service Emulation', nav_settings: 'Settings & Security', nav_apidocs: 'API Docs & Keys',
+    nav_finder: 'Finder & Sources', nav_router: 'Router & Gateways', nav_emu: 'Service Emulation', nav_settings: 'Settings & Security', nav_apidocs: 'API Docs & Keys', nav_pub: 'Sync & Publishers',
     kpi_working: 'Working Pool (5m)', kpi_discovered: 'Discovered', kpi_trash: 'Trash Bin (5+ Fails)',
     kpi_latency: 'Avg Latency', kpi_routed: 'Routed OK / Fail',
     set_pool: '1. Pool & Scanner Engine', set_router: '2. Router & Smart Auto-Rules',
@@ -822,6 +878,7 @@ function showTab(name, btn) {
   if (name === 'analytics') loadAnalytics();
   if (name === 'lab') updateLabSnippets();
   if (name === 'apidocs') loadApiDocs();
+  if (name === 'publishers') loadPublishers();
 }
 
 async function api(url, opts = {}) {
@@ -915,6 +972,49 @@ async function createNewApiKey() {
 }
 async function toggleApiKey(id) { await api('/api/keys/' + id + '/toggle', { method:'POST' }); loadApiDocs(); }
 async function deleteApiKey(id) { await api('/api/keys/' + id, { method:'DELETE' }); loadApiDocs(); }
+
+async function loadPublishers() {
+  const list = await api('/api/publishers'); if (!list) return;
+  document.getElementById('pubRows').innerHTML = list.map(p => `
+    <tr>
+      <td><b>${p.name}</b></td>
+      <td><span class="pill proto">${p.type}</span></td>
+      <td><code>${p.host || p.remotePath}</code> ${p.remotePath && p.host ? `<span class="hint">${p.remotePath}</span>` : ''}</td>
+      <td class="mono">${p.intervalMinutes}m (${p.exportFormat})</td>
+      <td><span class="pill ${p.enabled ? 'alive' : 'dead'}">${p.enabled ? 'ON' : 'OFF'}</span></td>
+      <td style="font-size:12px">${p.lastRunUtc ? new Date(p.lastRunUtc).toLocaleTimeString() : '-'} • <span style="color:var(--muted)">${p.lastStatus || ''}</span></td>
+      <td style="white-space:nowrap">
+        <button class="btn primary" onclick="runPublisher('${p.id}')">Run Now</button>
+        <button class="btn" onclick="togglePublisher('${p.id}')">Toggle</button>
+        <button class="btn red" onclick="delPublisher('${p.id}')">✕</button>
+      </td>
+    </tr>
+  `).join('') || '<tr><td colspan="7" class="hint">No publishers configured yet.</td></tr>';
+}
+async function addPublisher() {
+  await api('/api/publishers', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
+    name: document.getElementById('pubName').value || 'Publisher',
+    type: document.getElementById('pubType').value,
+    intervalMinutes: +document.getElementById('pubInt').value || 15,
+    exportFormat: document.getElementById('pubFmt').value,
+    host: document.getElementById('pubHost').value,
+    port: +document.getElementById('pubPort').value || 0,
+    username: document.getElementById('pubUser').value,
+    password: document.getElementById('pubPass').value,
+    remotePath: document.getElementById('pubPath').value,
+    extraParam: document.getElementById('pubExtra').value,
+    useSsl: document.getElementById('pubSsl').checked,
+    enabled: true
+  }) });
+  loadPublishers();
+}
+async function runPublisher(id) {
+  const r = await api('/api/publishers/' + id + '/run', { method:'POST' });
+  if (r) alert(r.message);
+  loadPublishers();
+}
+async function togglePublisher(id) { await api('/api/publishers/' + id + '/toggle', { method:'POST' }); loadPublishers(); }
+async function delPublisher(id) { await api('/api/publishers/' + id, { method:'DELETE' }); loadPublishers(); }
 
 async function refreshSummary() {
   const s = await api('/api/summary');

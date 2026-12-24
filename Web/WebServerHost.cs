@@ -255,6 +255,46 @@ public class WebServerHost
             return Results.Ok();
         });
 
+        // Scheduled Sync Publishers (FTP, SSH/SFTP, Network/SMB, Email, Web POST, MySQL)
+        _app.MapGet("/api/publishers", () => Results.Ok(_pool.Settings.Publishers));
+
+        _app.MapPost("/api/publishers", async (HttpRequest req) =>
+        {
+            var cfg = await JsonSerializer.DeserializeAsync<SyncPublisherConfig>(req.Body, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            if (cfg == null) return Results.BadRequest();
+            _pool.Settings.Publishers.Add(cfg);
+            _pool.Save();
+            return Results.Ok(cfg);
+        });
+
+        _app.MapPost("/api/publishers/{id}/run", async (string id) =>
+        {
+            var pub = _pool.Settings.Publishers.FirstOrDefault(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (pub == null) return Results.NotFound();
+            var (ok, msg) = await ProxyPublishers.ExecuteAsync(pub, _pool);
+            pub.LastRunUtc = DateTime.UtcNow;
+            pub.LastStatus = (ok ? "OK: " : "ERR: ") + msg;
+            _pool.Save();
+            return Results.Ok(new { Success = ok, Message = msg, Publisher = pub });
+        });
+
+        _app.MapPost("/api/publishers/{id}/toggle", (string id) =>
+        {
+            var pub = _pool.Settings.Publishers.FirstOrDefault(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (pub == null) return Results.NotFound();
+            pub.Enabled = !pub.Enabled;
+            _pool.Save();
+            return Results.Ok(pub);
+        });
+
+        _app.MapDelete("/api/publishers/{id}", (string id) =>
+        {
+            int rm = _pool.Settings.Publishers.RemoveAll(p => p.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
+            if (rm == 0) return Results.NotFound();
+            _pool.Save();
+            return Results.Ok();
+        });
+
         // Proxies CRUD & operations
         _app.MapGet("/api/proxies", (string? q, string? proto, string? country, string? tag, string? tier, string? ipType, bool? aliveOnly, bool? notBlacklisted, double? minScore, double? maxScore, int? limit) =>
         {

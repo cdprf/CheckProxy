@@ -484,6 +484,17 @@ public static class Program
                         await File.WriteAllTextAsync(outPath, pool.ExportFormatted("uri", "working"), cts.Token);
                     }
 
+                    foreach (var pub in pool.Settings.Publishers.Where(p => p.Enabled && p.IntervalMinutes > 0).ToList())
+                    {
+                        if (!pub.LastRunUtc.HasValue || (DateTime.UtcNow - pub.LastRunUtc.Value).TotalMinutes >= pub.IntervalMinutes)
+                        {
+                            var (ok, msg) = await ProxyPublishers.ExecuteAsync(pub, pool, cts.Token);
+                            pub.LastRunUtc = DateTime.UtcNow;
+                            pub.LastStatus = (ok ? "OK: " : "ERR: ") + msg;
+                            pool.ScheduleSave();
+                        }
+                    }
+
                     await Task.Delay(TimeSpan.FromMinutes(1), cts.Token);
                 }
                 catch (OperationCanceledException) { break; }

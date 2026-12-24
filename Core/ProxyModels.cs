@@ -226,6 +226,7 @@ public class PoolSettings
     public int DeadRetentionHours { get; set; } = 24;
     public string WebApiKey { get; set; } = string.Empty;
     public List<ApiKeyEntry> ApiKeys { get; set; } = new();
+    public List<SyncPublisherConfig> Publishers { get; set; } = new();
     public string WebhookUrl { get; set; } = string.Empty;
     public int MaxAllowedLatencyMs { get; set; } = 0;
     public bool ExcludeTlsMitm { get; set; } = false;
@@ -249,4 +250,34 @@ public class ApiKeyEntry
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     public DateTime? LastUsedUtc { get; set; }
     public long RequestCount { get; set; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PublisherType
+{
+    Ftp,
+    SshSftp,
+    NetworkSmb,
+    EmailSmtp,
+    WebPost,
+    MySql
+}
+
+public class SyncPublisherConfig
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string Name { get; set; } = "Sync Target";
+    public PublisherType Type { get; set; } = PublisherType.WebPost;
+    public bool Enabled { get; set; } = true;
+    public int IntervalMinutes { get; set; } = 15;
+    public string ExportFormat { get; set; } = "uri";
+    public string Host { get; set; } = string.Empty;
+    public int Port { get; set; }
+    public string Username { get; set; } = string.Empty;
+    public string Password { get; set; } = string.Empty;
+    public string RemotePath { get; set; } = string.Empty;
+    public string ExtraParam { get; set; } = string.Empty;
+    public bool UseSsl { get; set; } = true;
+    public DateTime? LastRunUtc { get; set; }
+    public string LastStatus { get; set; } = "Never run";
 }
