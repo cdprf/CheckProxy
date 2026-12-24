@@ -657,6 +657,7 @@ Accept: application/json</textarea>
               <label><input type="checkbox" id="sAutoFindOn"/> Auto-Find Enabled</label>
               <label><input type="checkbox" id="sAutoTestOn"/> Auto-Test Enabled</label>
               <label><input type="checkbox" id="sWorkMonOn"/> Working Monitor Enabled</label>
+              <label><input type="checkbox" id="sReqHttps"/> Require HTTPS CONNECT for Working</label>
             </div>
           </div>
 
@@ -1001,7 +1002,7 @@ async function loadProxies() {
   const maxScore = document.getElementById('fMaxScore').value || '';
   const notBl = document.getElementById('fNotBl').checked;
   const alive = document.getElementById('fAlive').checked;
-  const rows = await api(`/api/proxies?tier=${currentTier}&q=${q}&proto=${proto}&country=${country}&ipType=${ipType}&tag=${tag}&maxScore=${maxScore}&notBlacklisted=${notBl}&aliveOnly=${alive}`);
+  const rows = await api(`/api/proxies?tier=${currentTier}&q=${q}&proto=${proto}&country=${country}&ipType=${ipType}&tag=${tag}&maxScore=${maxScore}&notBlacklisted=${notBl}&aliveOnly=${alive}&limit=500`);
   if (!rows) return;
   document.getElementById('poolRows').innerHTML = rows.map(p => {
     const it = p.ipType || 'Unknown';
@@ -1232,6 +1233,7 @@ async function loadSettings() {
   document.getElementById('sAutoFindOn').checked = s.settings.autoFindEnabled !== false;
   document.getElementById('sAutoTestOn').checked = s.settings.autoTestEnabled !== false;
   document.getElementById('sWorkMonOn').checked = s.settings.workingMonitorEnabled !== false;
+  document.getElementById('sReqHttps').checked = !!s.settings.requireHttpsVerify;
   document.getElementById('sAutoFind').value = s.settings.autoFindIntervalMinutes;
   document.getElementById('sWorkInt').value = s.settings.workingCheckIntervalMinutes ?? 5;
   document.getElementById('sWorkThreads').value = s.settings.workingCheckConcurrency ?? 30;
@@ -1277,6 +1279,7 @@ async function saveSettings() {
     autoFindEnabled: document.getElementById('sAutoFindOn').checked,
     autoTestEnabled: document.getElementById('sAutoTestOn').checked,
     workingMonitorEnabled: document.getElementById('sWorkMonOn').checked,
+    requireHttpsVerify: document.getElementById('sReqHttps').checked,
     autoFindIntervalMinutes: +document.getElementById('sAutoFind').value,
     workingCheckIntervalMinutes: +document.getElementById('sWorkInt').value,
     workingCheckConcurrency: +document.getElementById('sWorkThreads').value,

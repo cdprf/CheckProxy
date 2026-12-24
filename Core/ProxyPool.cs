@@ -133,7 +133,7 @@ public class ProxyPool
     public IReadOnlyCollection<ProxyEntry> GetAll() => _proxies.Values.ToList();
 
     public IReadOnlyList<ProxyEntry> GetWorking() =>
-        _proxies.Values.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined)
+        _proxies.Values.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined && p.ConsecutiveFails == 0)
             .OrderByDescending(p => p.Pinned)
             .ThenByDescending(p => p.Score)
             .ThenBy(p => p.LatencyMs)
@@ -444,7 +444,7 @@ public class ProxyPool
         else if (string.Equals(tier, "trash", StringComparison.OrdinalIgnoreCase))
             seq = seq.Where(p => p.Tier == PoolTier.Trash);
         else if (!string.Equals(tier, "all", StringComparison.OrdinalIgnoreCase))
-            seq = seq.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined);
+            seq = seq.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined && p.ConsecutiveFails == 0);
 
         if (!string.IsNullOrWhiteSpace(country))
             seq = seq.Where(p => p.CountryCode.Equals(country, StringComparison.OrdinalIgnoreCase));
@@ -608,7 +608,7 @@ public class ProxyPool
             return (true, null);
 
         var candidates = _proxies.Values
-            .Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined)
+            .Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined && p.ConsecutiveFails == 0)
             .Where(p => excludeIds == null || !excludeIds.Contains(p.Id))
             .AsEnumerable();
 

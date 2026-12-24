@@ -164,6 +164,7 @@ public class WebServerHost
             if (root.TryGetProperty("requireCfOkInRouter", out var p10e)) _pool.Settings.RequireCfOkInRouter = p10e.GetBoolean();
             if (root.TryGetProperty("requireGoogleOkInRouter", out var p10e2)) _pool.Settings.RequireGoogleOkInRouter = p10e2.GetBoolean();
             if (root.TryGetProperty("excludeBlacklistedInRouter", out var p10e3)) _pool.Settings.ExcludeBlacklistedInRouter = p10e3.GetBoolean();
+            if (root.TryGetProperty("requireHttpsVerify", out var p10e3b)) _pool.Settings.RequireHttpsVerify = p10e3b.GetBoolean();
             if (root.TryGetProperty("minProxyScoreInRouter", out var p10e4)) _pool.Settings.MinProxyScoreInRouter = Math.Clamp(p10e4.GetDouble(), 0, 100);
             if (root.TryGetProperty("maxProxyScoreInRouter", out var p10e5)) _pool.Settings.MaxProxyScoreInRouter = Math.Clamp(p10e5.GetDouble(), 0, 100);
             if (root.TryGetProperty("scheduledExportMinutes", out var p10f)) _pool.Settings.ScheduledExportMinutes = Math.Clamp(p10f.GetInt32(), 0, 1440);
@@ -255,19 +256,19 @@ public class WebServerHost
         });
 
         // Proxies CRUD & operations
-        _app.MapGet("/api/proxies", (string? q, string? proto, string? country, string? tag, string? tier, string? ipType, bool? aliveOnly, bool? notBlacklisted, double? minScore, double? maxScore) =>
+        _app.MapGet("/api/proxies", (string? q, string? proto, string? country, string? tag, string? tier, string? ipType, bool? aliveOnly, bool? notBlacklisted, double? minScore, double? maxScore, int? limit) =>
         {
             var seq = _pool.GetAll().AsEnumerable();
             if (!string.IsNullOrWhiteSpace(tier) && !tier.Equals("all", StringComparison.OrdinalIgnoreCase))
             {
                 if (tier.Equals("working", StringComparison.OrdinalIgnoreCase))
-                    seq = seq.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined);
+                    seq = seq.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined && p.ConsecutiveFails == 0);
                 else if (tier.Equals("discovered", StringComparison.OrdinalIgnoreCase))
                     seq = seq.Where(p => p.Tier == PoolTier.Discovered);
                 else if (tier.Equals("trash", StringComparison.OrdinalIgnoreCase))
                     seq = seq.Where(p => p.Tier == PoolTier.Trash);
             }
-            if (aliveOnly == true) seq = seq.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined);
+            if (aliveOnly == true) seq = seq.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined && p.ConsecutiveFails == 0);
             if (notBlacklisted == true) seq = seq.Where(p => !p.IsBlacklisted && !p.Tags.Any(t => t.Equals("blacklisted", StringComparison.OrdinalIgnoreCase)));
             if (minScore.HasValue && minScore.Value > 0) seq = seq.Where(p => p.Score >= minScore.Value);
             if (maxScore.HasValue && maxScore.Value > 0) seq = seq.Where(p => p.Score <= maxScore.Value);
@@ -285,13 +286,14 @@ public class WebServerHost
                                      p.Source.Contains(q, StringComparison.OrdinalIgnoreCase) ||
                                      p.Asn.Contains(q, StringComparison.OrdinalIgnoreCase));
 
-            return Results.Ok(seq
+            var ordered = seq
                 .OrderByDescending(p => p.IsAlive)
                 .ThenByDescending(p => p.Pinned)
                 .ThenByDescending(p => p.Score)
-                .ThenBy(p => p.LatencyMs)
-                .Take(500)
-                .ToList());
+                .ThenBy(p => p.LatencyMs);
+
+            int maxRows = limit.HasValue ? (limit.Value <= 0 ? 10000 : limit.Value) : 10000;
+            return Results.Ok(ordered.Take(maxRows).ToList());
         });
 
         _app.MapPost("/api/proxies/import", async (HttpRequest req) =>

@@ -433,7 +433,7 @@ public static class Program
                     var working = pool.GetWorking().ToList();
                     if (working.Count > 0)
                     {
-                        var res = await checker.CheckBatchAsync(working, Math.Clamp(pool.Settings.WorkingCheckConcurrency, 1, 300), pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token);
+                        var res = await checker.CheckBatchAsync(working, Math.Clamp(pool.Settings.WorkingCheckConcurrency, 1, 300), pool.Settings.CheckTimeoutMs, pool.Settings.TestUrl, null, cts.Token, pool.Settings.RequireHttpsVerify);
                         pool.UpsertRange(res, preserveStats: false);
                     }
 
@@ -658,7 +658,8 @@ public static class Program
                     pool.Settings.CheckTimeoutMs,
                     pool.Settings.TestUrl,
                     (_, done, _) => { pool.BgDone = done; },
-                    ct);
+                    ct,
+                    pool.Settings.RequireHttpsVerify);
 
                 pool.UpsertRange(res, preserveStats: false);
                 pool.BgIsRunning = false;

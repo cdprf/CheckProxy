@@ -104,7 +104,8 @@ public class ProxyCheckerService
         int timeoutMs = 5000,
         string testUrl = "http://httpbin.org/headers",
         bool detectProtocolIfUnknown = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool requireHttpsVerify = false)
     {
         var entry = new ProxyEntry
         {
@@ -203,12 +204,21 @@ public class ProxyCheckerService
             ParseJudgeBody(entry, body, await GetLocalPublicIpAsync(ct));
 
             // Test HTTPS CONNECT capability + TLS integrity if HTTP succeeded
-            if (entry.Protocol == ProxyProtocol.Http && await ProbeHttpsConnectAsync(client, ct))
+            if (entry.Protocol == ProxyProtocol.Http)
             {
-                entry.Protocol = ProxyProtocol.Https;
-                entry.TlsVerified = !tlsMitmDetected;
-                if (tlsMitmDetected && !entry.Tags.Contains("tls_mitm"))
-                    entry.Tags.Add("tls_mitm");
+                if (await ProbeHttpsConnectAsync(client, ct))
+                {
+                    entry.Protocol = ProxyProtocol.Https;
+                    entry.TlsVerified = !tlsMitmDetected;
+                    if (tlsMitmDetected && !entry.Tags.Contains("tls_mitm"))
+                        entry.Tags.Add("tls_mitm");
+                }
+                else if (requireHttpsVerify)
+                {
+                    entry.SuccessCount = Math.Max(0, entry.SuccessCount - 1);
+                    MarkFail(entry, "HTTPS CONNECT failed");
+                    return entry;
+                }
             }
             else if (entry.Protocol == ProxyProtocol.Socks5)
             {
@@ -256,7 +266,8 @@ public class ProxyCheckerService
         int timeoutMs,
         string testUrl,
         Action<ProxyEntry, int, int>? onProgress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool requireHttpsVerify = false)
     {
         var list = candidates.ToList();
         var results = new ConcurrentBag<ProxyEntry>();
@@ -273,7 +284,7 @@ public class ProxyCheckerService
         {
             await foreach (var item in channel.Reader.ReadAllAsync(ct))
             {
-                var checkedItem = await CheckAsync(item, timeoutMs, testUrl, detectProtocolIfUnknown: false, ct);
+                var checkedItem = await CheckAsync(item, timeoutMs, testUrl, detectProtocolIfUnknown: false, ct, requireHttpsVerify);
                 results.Add(checkedItem);
                 int done = Interlocked.Increment(ref completed);
                 onProgress?.Invoke(checkedItem, done, total);
@@ -296,13 +307,6 @@ public class ProxyCheckerService
     {
         entry.FailCount++;
         entry.ConsecutiveFails++;
-        if (entry.Tier == PoolTier.Working && entry.ConsecutiveFails < 3)
-        {
-            // Keep Working on transient single timeout/429; demote only after 3 consecutive fails
-            entry.LastError = reason.Length > 120 ? reason[..120] : reason;
-            entry.RecalculateScore();
-            return;
-        }
         entry.IsAlive = false;
         if (entry.Tier == PoolTier.Working)
             entry.Tier = PoolTier.Discovered;

@@ -232,6 +232,7 @@ public class PoolSettings
     public bool RequireCfOkInRouter { get; set; } = false;
     public bool RequireGoogleOkInRouter { get; set; } = false;
     public bool ExcludeBlacklistedInRouter { get; set; } = true;
+    public bool RequireHttpsVerify { get; set; } = false;
     public double MinProxyScoreInRouter { get; set; } = 0;
     public double MaxProxyScoreInRouter { get; set; } = 0;
     public int ScheduledExportMinutes { get; set; } = 0;
