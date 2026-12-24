@@ -45,14 +45,15 @@
     --border-strong: rgba(15, 23, 42, 0.24);
     --text: #0f172a;
     --muted: #475569;
-    --mint: #059669;
-    --mint-dim: rgba(5, 150, 105, 0.14);
-    --cyan: #0284c7;
-    --cyan-dim: rgba(2, 132, 199, 0.13);
+    --mint: #047857;
+    --mint-dim: rgba(4, 120, 87, 0.14);
+    --cyan: #0369a1;
+    --cyan-dim: rgba(3, 105, 161, 0.13);
     --input-bg: #ffffff;
   }
 
   * { box-sizing: border-box; }
+  html { scroll-padding-top: 68px; }
   html, body { height: 100%; }
   body {
     margin: 0;
@@ -171,7 +172,7 @@
   .stat .val { font-family: var(--font-display); font-size: 23px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
   .card {
-    background: var(--surface); backdrop-filter: blur(10px);
+    background: var(--surface);
     border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px;
   }
   .card h3 { font-family: var(--font-display); font-size: 15px; font-weight: 600; margin: 0 0 10px 0; }
@@ -195,6 +196,12 @@
   }
   button.btn svg { width: 14px; height: 14px; flex-shrink: 0; }
   button.btn:hover { background: var(--elevated-hover); border-color: var(--border-strong); }
+  button.btn:disabled, button.btn.is-loading { opacity: 0.58; cursor: wait; pointer-events: none; }
+  button.btn:focus-visible, nav.side-nav button:focus-visible, .matrix-cell:focus-visible, .badge-btn:focus-visible, .pill-btn:focus-visible {
+    outline: 2px solid var(--cyan); outline-offset: 2px;
+  }
+  .badge-btn { cursor: pointer; font: inherit; }
+  .pill-btn { cursor: pointer; font-family: var(--font-mono); }
   button.primary { background: linear-gradient(135deg, #0ea5e9, #0284c7); border-color: rgba(56, 189, 248, 0.5); color: #fff; }
   button.green { background: linear-gradient(135deg, #10f5a0, #059669); border-color: rgba(16, 245, 160, 0.45); color: #032215; }
   button.amber { background: linear-gradient(135deg, #fbbf24, #d97706); border-color: rgba(245, 158, 11, 0.5); color: #111827; }
@@ -220,8 +227,26 @@
 
   .hidden { display: none !important; }
   .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-  .matrix-cell { cursor: pointer; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--elevated); transition: border-color 140ms; }
+  .matrix-cell { cursor: pointer; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--elevated); transition: border-color 140ms; width: 100%; text-align: left; color: inherit; font: inherit; display: block; }
   .matrix-cell:hover { border-color: var(--cyan); }
+
+  .toast-host {
+    position: fixed; right: 18px; bottom: 18px; z-index: 10050;
+    display: flex; flex-direction: column; gap: 8px; max-width: 420px; pointer-events: none;
+  }
+  .toast {
+    pointer-events: auto; background: var(--elevated); color: var(--text);
+    border: 1px solid var(--border-strong); border-left: 3px solid var(--cyan);
+    border-radius: 8px; padding: 10px 14px; font-size: 12.5px; line-height: 1.4;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); white-space: pre-wrap; word-break: break-word;
+  }
+  .toast.ok { border-left-color: var(--mint); }
+  .toast.warn { border-left-color: var(--amber); }
+  .toast.err { border-left-color: var(--red); }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+  }
 
   @media (max-width: 960px) {
     .shell { grid-template-columns: 1fr; }
@@ -300,7 +325,7 @@
       <div class="topbar-left">
         <span class="badge ok" id="hdrRouterState">Router Running</span>
         <span class="badge" id="hdrPorts">HTTP :8888 | SOCKS5 :1080</span>
-        <span class="badge" id="hdrNetIps" style="cursor:pointer" title="Click to copy Public IP" onclick="copyPublicIp()">LAN: - | WAN: -</span>
+        <button type="button" class="badge badge-btn" id="hdrNetIps" title="Click to copy Public IP" aria-label="Copy Public IP" onclick="copyPublicIp()">LAN: - | WAN: -</button>
       </div>
       <div class="topbar-right">
         <span class="badge" id="hdrIpTypes">MOB: 0 | RES: 0 | DC: 0</span>
@@ -324,40 +349,41 @@
       <!-- TAB: POOL -->
       <section id="tab-pool">
         <div class="toolbar" style="margin-bottom:10px">
-          <button class="btn green" id="tier-working" onclick="setTier('working', this)">Working Pool</button>
-          <button class="btn" id="tier-discovered" onclick="setTier('discovered', this)">Discovered IPs</button>
-          <button class="btn" id="tier-trash" onclick="setTier('trash', this)">Trash Bin</button>
-          <button class="btn" id="tier-all" onclick="setTier('all', this)">All Entries</button>
+          <button class="btn green" id="tier-working" onclick="setTier('working', this)" data-i18n="tier_working">Working Pool</button>
+          <button class="btn" id="tier-discovered" onclick="setTier('discovered', this)" data-i18n="tier_discovered">Discovered IPs</button>
+          <button class="btn" id="tier-trash" onclick="setTier('trash', this)" data-i18n="tier_trash">Trash Bin</button>
+          <button class="btn" id="tier-all" onclick="setTier('all', this)" data-i18n="tier_all">All Entries</button>
           <span style="margin-left:auto;display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn primary" onclick="checkTier('working')">Test Working</button>
-            <button class="btn" onclick="checkTier('discovered')">Test Discovered</button>
-            <button class="btn red" onclick="emptyTrash()">Empty Trash</button>
+            <button class="btn" onclick="openInfographic('pool')" title="Show Pool Infographic" data-i18n="btn_pool_guide">ℹ Pool Guide</button>
+            <button class="btn primary" onclick="checkTier('working', this)" data-i18n="btn_test_working">Test Working</button>
+            <button class="btn" onclick="checkTier('discovered', this)" data-i18n="btn_test_discovered">Test Discovered</button>
+            <button class="btn red" onclick="emptyTrash()" data-i18n="btn_empty_trash">Empty Trash</button>
           </span>
         </div>
 
         <div class="toolbar">
-          <input id="fSearch" placeholder="Search IP, ASN, source..." oninput="loadProxies()" style="min-width:190px"/>
-          <select id="fProto" onchange="loadProxies()">
+          <input id="fSearch" placeholder="Search IP, ASN, source..." oninput="loadProxies(true)" style="min-width:190px"/>
+          <select id="fProto" onchange="loadProxies(true)">
             <option value="">All Protocols</option>
             <option value="Http">HTTP</option>
             <option value="Https">HTTPS</option>
             <option value="Socks5">SOCKS5</option>
             <option value="Socks4">SOCKS4</option>
           </select>
-          <select id="fCountry" onchange="loadProxies()"><option value="">All Countries</option></select>
-          <select id="fIpType" onchange="loadProxies()">
+          <select id="fCountry" onchange="loadProxies(true)"><option value="">All Countries</option></select>
+          <select id="fIpType" onchange="loadProxies(true)">
             <option value="">All IP Types</option>
             <option value="Mobile">Mobile (4G/5G)</option>
             <option value="Residential">Residential (Müstakil)</option>
             <option value="Datacenter">Datacenter</option>
           </select>
-          <input id="fTag" placeholder="Filter tag (cf_ok)" oninput="loadProxies()" style="width:125px"/>
-          <input id="fMaxScore" type="number" placeholder="Score <=" oninput="loadProxies()" style="width:88px" title="Filter proxies with Score <= N"/>
-          <label style="font-size:12.5px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="fNotBl" onchange="loadProxies()"/> Not Blacklisted</label>
-          <label style="font-size:12.5px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="fAlive" onchange="loadProxies()"/> Alive</label>
-          <button class="btn" onclick="benchmarkTop()">Speed &amp; WAF</button>
-          <button class="btn" onclick="recoverQuarantined()">Recover</button>
-          <button class="btn amber" onclick="cleanDead()">Clean Dead</button>
+          <input id="fTag" placeholder="Filter tag (cf_ok)" oninput="loadProxies(true)" style="width:125px"/>
+          <input id="fMaxScore" type="number" placeholder="Score <=" oninput="loadProxies(true)" style="width:88px" title="Filter proxies with Score <= N"/>
+          <label style="font-size:12.5px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="fNotBl" onchange="loadProxies(true)"/> Not Blacklisted</label>
+          <label style="font-size:12.5px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="fAlive" onchange="loadProxies(true)"/> Alive</label>
+          <button class="btn" onclick="benchmarkTop(this)" data-i18n="btn_speed_waf">Speed &amp; WAF</button>
+          <button class="btn" onclick="recoverQuarantined(this)" data-i18n="btn_recover">Recover</button>
+          <button class="btn amber" onclick="cleanDead()" data-i18n="btn_clean_dead">Clean Dead</button>
           <select id="expFmt" style="width:135px">
             <option value="uri">URI List</option>
             <option value="ipport">IP:Port</option>
@@ -385,16 +411,25 @@
           </div>
         </div>
 
+        <div id="poolPaginationTop" class="toolbar" style="margin-bottom:10px;justify-content:space-between"></div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>Address</th><th>Protocol</th><th>Status</th><th>IP Type</th><th>Latency / Speed</th><th>Uptime / Stats</th>
-                <th>Anonymity / Tags</th><th>Country / ISP</th><th>Source</th><th>Actions</th>
+                <th data-i18n="th_addr">Address</th><th data-i18n="th_proto">Protocol</th><th data-i18n="th_status">Status</th><th data-i18n="th_iptype">IP Type</th><th data-i18n="th_lat">Latency / Speed</th><th data-i18n="th_uptime">Uptime / Stats</th>
+                <th data-i18n="th_anon">Anonymity / Tags</th><th data-i18n="th_country">Country / ISP</th><th data-i18n="th_source">Source</th><th data-i18n="th_actions">Actions</th>
               </tr>
             </thead>
             <tbody id="poolRows"></tbody>
           </table>
+        </div>
+        <div id="poolPagination" class="toolbar" style="margin-top:12px;margin-bottom:0;justify-content:space-between"></div>
+        <div class="card" style="margin-top:16px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h3 style="margin:0" id="poolInfoTitle">How Proxy Pool Works (Lifecycle)</h3>
+            <button class="btn" onclick="openInfographic('pool')">Enlarge</button>
+          </div>
+          <img id="poolInfoImg" src="/assets/pool-en.jpg" alt="Proxy Pool Infographic" onclick="openInfographic('pool')" style="width:100%;max-height:420px;object-fit:contain;border-radius:8px;cursor:pointer;background:#0f172a"/>
         </div>
       </section>
 
@@ -412,15 +447,30 @@
             <div class="grid2" style="margin-bottom:10px">
               <div>
                 <div class="field-label">Routing Mode</div>
-                <select id="labMode" onchange="updateLabSnippets()" style="width:100%">
+                <select id="labMode" onchange="onLabModeChange();updateLabSnippets()" style="width:100%">
                   <option value="router">Via CheckProxy Router (:8888)</option>
-                  <option value="proxy">Specific Proxy ID</option>
+                  <option value="proxy">Specific Single Proxy</option>
+                  <option value="pool_each">Each Working Proxy in Pool (Nx/proxy)</option>
+                  <option value="pool_random">Random Proxies from Pool (Nx total)</option>
                   <option value="direct">Direct (No Proxy)</option>
                 </select>
               </div>
               <div>
                 <div class="field-label">Proxy ID (if Specific)</div>
                 <input id="labProxyId" placeholder="http://1.2.3.4:8080" oninput="updateLabSnippets()" style="width:100%"/>
+              </div>
+              <div>
+                <div class="field-label" id="lblLabRepeat">Repeat Count (1–500)</div>
+                <div style="display:flex;gap:6px">
+                  <input id="labRepeat" type="number" value="1" min="1" max="500" style="width:90px"/>
+                  <button type="button" class="btn" onclick="document.getElementById('labRepeat').value=1">1x</button>
+                  <button type="button" class="btn" onclick="document.getElementById('labRepeat').value=10">10x</button>
+                  <button type="button" class="btn" onclick="document.getElementById('labRepeat').value=100">100x</button>
+                </div>
+              </div>
+              <div>
+                <div class="field-label">Concurrency (1–50)</div>
+                <input id="labConc" type="number" value="10" min="1" max="50" style="width:100%"/>
               </div>
               <div>
                 <div class="field-label">Target Country (optional)</div>
@@ -472,7 +522,8 @@ Accept: application/json</textarea>
           </div>
           <div class="card">
             <h3>Top Bandwidth &amp; Uptime Proxies</h3>
-            <div class="table-wrap">
+            <div id="poolPaginationTop" class="toolbar" style="margin-bottom:10px;justify-content:space-between"></div>
+        <div class="table-wrap">
               <table>
                 <thead><tr><th>Proxy</th><th>Type</th><th>Country</th><th>Uptime</th><th>Traffic</th></tr></thead>
                 <tbody id="topProxiesRows"></tbody>
@@ -482,8 +533,9 @@ Accept: application/json</textarea>
         </div>
         <div class="grid2" style="margin-bottom:16px">
           <div class="card">
-            <h3>Most Popular Ports (Working / Total)</h3>
-            <div class="table-wrap">
+            <h3>Most Popular Ports (All-Time Working / Total)</h3>
+            <div id="poolPaginationTop" class="toolbar" style="margin-bottom:10px;justify-content:space-between"></div>
+        <div class="table-wrap">
               <table>
                 <thead><tr><th>Port</th><th>Working</th><th>Total</th><th>Avg Latency</th><th>Avg Score</th></tr></thead>
                 <tbody id="topPortsRows"></tbody>
@@ -504,17 +556,17 @@ Accept: application/json</textarea>
       <!-- TAB: FINDER -->
       <section id="tab-finder" class="hidden">
         <div class="toolbar">
-          <button class="btn green" onclick="runFinder(true)">Fetch All &amp; Auto-Check</button>
-          <button class="btn primary" onclick="runFinder(false)">Fetch All Only</button>
-          <button class="btn" onclick="discoverLocalTunnels()">Discover Local Tunnels (Tor/V2Ray)</button>
-          <button class="btn" onclick="resetDefaultSources()">Restore Default Sources</button>
+          <button class="btn green" onclick="runFinder(true)" data-i18n="btn_fetch_check">Fetch All &amp; Auto-Check</button>
+          <button class="btn primary" onclick="runFinder(false)" data-i18n="btn_fetch_only">Fetch All Only</button>
+          <button class="btn" onclick="discoverLocalTunnels(this)" data-i18n="btn_local_tunnels">Discover Local Tunnels (Tor/V2Ray)</button>
+          <button class="btn" onclick="resetDefaultSources(this)" data-i18n="btn_restore_sources">Restore Default Sources</button>
         </div>
         <div class="card" style="margin-bottom:14px">
           <div class="toolbar" style="margin-bottom:0">
             <span style="font-size:12.5px;font-weight:600;color:var(--cyan)">CIDR Port Scanner:</span>
             <input id="cidrInput" placeholder="192.168.1.0/24" style="width:170px"/>
             <input id="cidrPorts" value="8080,3128,1080,8888" style="width:190px"/>
-            <button class="btn amber" onclick="scanCidr()">Scan CIDR</button>
+            <button class="btn amber" onclick="scanCidr(this)" data-i18n="btn_scan_cidr">Scan CIDR</button>
           </div>
         </div>
         <div class="grid2" style="margin-bottom:14px">
@@ -536,9 +588,10 @@ Accept: application/json</textarea>
             </div>
           </div>
         </div>
+        <div id="poolPaginationTop" class="toolbar" style="margin-bottom:10px;justify-content:space-between"></div>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>Name</th><th>Protocol</th><th>URL</th><th>Found / Alive</th><th>Yield</th><th>Enabled</th><th>Actions</th></tr></thead>
+            <thead><tr><th data-i18n="th_src_name">Name</th><th data-i18n="th_proto">Protocol</th><th>URL</th><th data-i18n="th_found_alive">Found / Alive</th><th data-i18n="th_yield">Yield</th><th data-i18n="th_last_fetched">Last Fetched</th><th data-i18n="th_last_tested">Last Tested</th><th data-i18n="th_enabled">Enabled</th><th data-i18n="th_actions">Actions</th></tr></thead>
             <tbody id="sourceRows"></tbody>
           </table>
         </div>
@@ -546,6 +599,9 @@ Accept: application/json</textarea>
 
       <!-- TAB: ROUTER & GATEWAYS (Items 9 & 11) -->
       <section id="tab-router" class="hidden">
+        <div style="display:flex;justify-content:flex-end;margin-bottom:10px">
+          <button class="btn" onclick="openInfographic('router')" title="Show Router Infographic">ℹ Router Guide</button>
+        </div>
         <div class="grid2" style="margin-bottom:16px">
           <div class="card">
             <h3>Rotation Strategy &amp; Multi-Port Virtual Gateways</h3>
@@ -598,11 +654,19 @@ Accept: application/json</textarea>
           </span>
         </div>
 
+        <div id="poolPaginationTop" class="toolbar" style="margin-bottom:10px;justify-content:space-between"></div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Time</th><th>Client</th><th>Target</th><th>Upstream</th><th>Status</th><th>Latency</th><th>Bytes</th><th>Action</th></tr></thead>
             <tbody id="logRows"></tbody>
           </table>
+        </div>
+        <div class="card" style="margin-top:16px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+            <h3 style="margin:0" id="routerInfoTitle">How Proxy Router Works</h3>
+            <button class="btn" onclick="openInfographic('router')">Enlarge</button>
+          </div>
+          <img id="routerInfoImg" src="/assets/router-en.jpg" alt="Proxy Router Infographic" onclick="openInfographic('router')" style="width:100%;max-height:420px;object-fit:contain;border-radius:8px;cursor:pointer;background:#0f172a"/>
         </div>
       </section>
 
@@ -633,6 +697,7 @@ Accept: application/json</textarea>
             <button class="btn green" onclick="addMock()">+ Add Custom Mock</button>
           </div>
         </div>
+        <div id="poolPaginationTop" class="toolbar" style="margin-bottom:10px;justify-content:space-between"></div>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Name</th><th>Host Pattern</th><th>Path Pattern</th><th>Status</th><th>Body Preview</th><th>Action</th></tr></thead>
@@ -709,8 +774,15 @@ Accept: application/json</textarea>
               <div><div class="field-label">Scheduled Export (min, 0=off)</div><input id="sSchedMin" type="number" style="width:100%"/><div class="hint">Periodically write Working list to disk.</div></div>
               <div><div class="field-label">Export File Path</div><input id="sSchedPath" placeholder="data/exports/working.txt" style="width:100%"/></div>
             </div>
-            <div style="margin-top:10px;font-size:12.5px">
-              <label><input type="checkbox" id="sWinStartup" onchange="toggleWinStartup(this.checked)"/> Start CheckProxy automatically on Windows Boot</label>
+            <div style="margin-top:10px;font-size:12.5px;display:flex;flex-direction:column;gap:8px">
+              <label><input type="checkbox" id="sWinStartup" onchange="toggleWinStartup(this.checked)"/> Start CheckProxy automatically on Windows Boot (System Tray)</label>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:rgba(255,255,255,0.02)">
+                <span style="font-weight:600">Windows Service:</span>
+                <span id="sWinSvcBadge" class="badge">Checking...</span>
+                <button class="btn green" id="btnSvcInstall" onclick="serviceAction('install')">Install &amp; Start Service</button>
+                <button class="btn" id="btnSvcToggle" onclick="serviceAction(window._svcRunning ? 'stop' : 'start')" style="display:none">Start</button>
+                <button class="btn red" id="btnSvcUninstall" onclick="serviceAction('uninstall')" style="display:none">Uninstall Service</button>
+              </div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
               <button class="btn primary" onclick="saveSettings()">Save All Settings</button>
@@ -775,52 +847,83 @@ Accept: application/json</textarea>
       <!-- TAB: SYNC & PUBLISHERS -->
       <section id="tab-publishers" class="hidden">
         <div class="card" style="margin-bottom:16px">
-          <h3>Add Periodic Working-Pool Publisher (FTP / SSH-SFTP / Network-SMB / Email / Web POST / MySQL)</h3>
-          <div class="hint" style="margin-bottom:12px">
-            Automatically publishes the verified <b>Working</b> proxy pool on a schedule.
-            For <b>MySQL</b>: Host=DB server, RemotePath=Database name, ExtraParam=Table name.
-            For <b>Email</b>: Host=SMTP server, Username=From/Login, ExtraParam=Recipient email.
-            For <b>Network/SMB</b>: RemotePath=<code>\\server\share\proxies.txt</code> or <code>Z:\proxies.txt</code>.
-          </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px">
-            <div><div class="field-label">Name</div><input id="pubName" placeholder="My Target" style="width:100%"/></div>
-            <div><div class="field-label">Type</div>
-              <select id="pubType" style="width:100%">
-                <option value="WebPost">Web POST Upload</option>
-                <option value="Ftp">FTP Upload</option>
-                <option value="SshSftp">SSH / SFTP Upload</option>
-                <option value="NetworkSmb">Network Drive / SMB</option>
-                <option value="EmailSmtp">Email (SMTP)</option>
-                <option value="MySql">MySQL Table Sync</option>
-              </select>
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px">
+            <div>
+              <h3 style="margin:0">Sync &amp; Publishers — Automatic Working-Pool Export</h3>
+              <div class="hint" style="margin-top:4px">Automatically push your verified <b>Working</b> proxies to external servers, files, webhooks, or databases on a schedule.</div>
             </div>
-            <div><div class="field-label">Interval (min)</div><input id="pubInt" type="number" value="15" style="width:100%"/></div>
-            <div><div class="field-label">Format</div>
+            <div style="display:flex;gap:8px;align-items:center">
+              <span class="pill alive" id="pubCountActive">0 Active</span>
+              <span class="pill" id="pubCountTotal">0 Total</span>
+            </div>
+          </div>
+
+          <div class="field-label" style="margin-bottom:6px">1. Select Target Type</div>
+          <div id="pubTypePills" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+            <button type="button" class="btn primary" data-pubtype="WebPost" onclick="selectPublisherType('WebPost')">🌐 Web POST / Webhook</button>
+            <button type="button" class="btn" data-pubtype="Ftp" onclick="selectPublisherType('Ftp')">📁 FTP</button>
+            <button type="button" class="btn" data-pubtype="SshSftp" onclick="selectPublisherType('SshSftp')">🔐 SSH / SFTP</button>
+            <button type="button" class="btn" data-pubtype="NetworkSmb" onclick="selectPublisherType('NetworkSmb')">🖴 Network / SMB</button>
+            <button type="button" class="btn" data-pubtype="EmailSmtp" onclick="selectPublisherType('EmailSmtp')">✉️ Email (SMTP)</button>
+            <button type="button" class="btn" data-pubtype="MySql" onclick="selectPublisherType('MySql')">🗄️ MySQL Sync</button>
+          </div>
+          <input type="hidden" id="pubType" value="WebPost"/>
+          <div id="pubTypeHint" class="hint" style="margin-bottom:12px;padding:8px 10px;border-left:3px solid var(--accent);background:rgba(56,189,248,0.06);border-radius:4px"></div>
+
+          <div class="field-label" style="margin-bottom:6px">2. Connection &amp; Destination</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:14px">
+            <div id="wrapPubHost"><div class="field-label" id="lblPubHost">Endpoint URL</div><input id="pubHost" placeholder="https://example.com/api/proxies" style="width:100%"/></div>
+            <div id="wrapPubPort"><div class="field-label" id="lblPubPort">Port (0 = default)</div><input id="pubPort" type="number" value="0" style="width:100%"/></div>
+            <div id="wrapPubPath"><div class="field-label" id="lblPubPath">Remote Path</div><input id="pubPath" placeholder="/proxies.txt" style="width:100%"/></div>
+            <div id="wrapPubUser"><div class="field-label" id="lblPubUser">Username</div><input id="pubUser" placeholder="Optional" style="width:100%"/></div>
+            <div id="wrapPubPass"><div class="field-label" id="lblPubPass">Password</div><input id="pubPass" type="password" placeholder="Optional" style="width:100%"/></div>
+            <div id="wrapPubExtra"><div class="field-label" id="lblPubExtra">Extra Headers</div><input id="pubExtra" placeholder="Authorization: Bearer ..." style="width:100%"/></div>
+          </div>
+
+          <div class="field-label" style="margin-bottom:6px">3. Schedule, Format &amp; Quality Filter</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end;margin-bottom:10px">
+            <div><div class="field-label">Target Name</div><input id="pubName" placeholder="e.g. Prod API Sync" style="width:100%"/></div>
+            <div><div class="field-label">Export Format</div>
               <select id="pubFmt" style="width:100%">
-                <option value="uri">URI List</option>
+                <option value="uri">URI List (http://ip:port)</option>
                 <option value="ipport">IP:Port</option>
                 <option value="csv">CSV</option>
                 <option value="json">JSON</option>
               </select>
             </div>
-            <div><div class="field-label">Host / URL</div><input id="pubHost" placeholder="ftp.example.com or https://..." style="width:100%"/></div>
-            <div><div class="field-label">Port (0=default)</div><input id="pubPort" type="number" value="0" style="width:100%"/></div>
-            <div><div class="field-label">Username</div><input id="pubUser" placeholder="Optional" style="width:100%"/></div>
-            <div><div class="field-label">Password</div><input id="pubPass" type="password" placeholder="Optional" style="width:100%"/></div>
-            <div><div class="field-label">Remote Path / DB / Share</div><input id="pubPath" placeholder="/proxies.txt or db_name" style="width:100%"/></div>
-            <div><div class="field-label">Extra (Table / ToEmail / SSH Cmd / Headers)</div><input id="pubExtra" placeholder="working_proxies or mail@..." style="width:100%"/></div>
+            <div><div class="field-label">Quality Filter Level</div>
+              <select id="pubFilterLevel" onchange="onPubFilterChange()" style="width:100%">
+                <option value="CleanStandard">Clean (No MITM / BL, Score ≥ 40)</option>
+                <option value="StrictHighTrust">Strict High-Trust (No MITM / BL, Score ≥ 70)</option>
+                <option value="AllWorking">All Working (No extra filter)</option>
+                <option value="Custom">Custom Filter...</option>
+              </select>
+            </div>
+            <div><div class="field-label">Interval (minutes)</div><input id="pubInt" type="number" value="15" min="1" style="width:100%"/></div>
+          </div>
+          <div id="pubCustomFilterRow" style="display:none;gap:14px;align-items:center;flex-wrap:wrap;margin-bottom:12px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:12.5px">
+            <label><input type="checkbox" id="pubExclMitm" checked/> Exclude TLS MITM</label>
+            <label><input type="checkbox" id="pubExclBl" checked/> Exclude Blacklisted</label>
+            <label>Min Trust Score: <input id="pubMinScore" type="number" value="40" min="0" max="100" style="width:70px"/></label>
           </div>
           <div style="display:flex;gap:12px;align-items:center">
-            <label style="font-size:12.5px"><input type="checkbox" id="pubSsl" checked/> Use SSL / TLS</label>
-            <button class="btn green" onclick="addPublisher()">+ Add Publisher Target</button>
+            <label id="wrapPubSsl" style="font-size:12.5px"><input type="checkbox" id="pubSsl" checked/> Use SSL / TLS</label>
+            <button class="btn green" onclick="addPublisher()">+ Add Target</button>
           </div>
         </div>
 
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <h3 style="margin:0">Configured Publishers</h3>
+            <button class="btn" onclick="loadPublishers()">Refresh</button>
+          </div>
+          <div id="poolPaginationTop" class="toolbar" style="margin-bottom:10px;justify-content:space-between"></div>
         <div class="table-wrap">
-          <table>
-            <thead><tr><th>Name</th><th>Type</th><th>Target</th><th>Every</th><th>Status</th><th>Last Run / Result</th><th>Actions</th></tr></thead>
-            <tbody id="pubRows"></tbody>
-          </table>
+            <table>
+              <thead><tr><th>Name</th><th>Type</th><th>Destination</th><th>Schedule &amp; Format</th><th>Status</th><th>Last Run &amp; Result</th><th>Actions</th></tr></thead>
+              <tbody id="pubRows"></tbody>
+            </table>
+          </div>
         </div>
       </section>
     </main>
@@ -829,6 +932,8 @@ Accept: application/json</textarea>
 
 <script>
 let currentTier = 'working';
+let currentPoolPage = 1;
+const POOL_PAGE_SIZE = 200;
 let currentSnippet = 'curl';
 let currentLang = 'en';
 
@@ -839,7 +944,14 @@ const i18n = {
     kpi_working: 'Çalışan Havuz (5dk)', kpi_discovered: 'Bulunan IP', kpi_trash: 'Çöp Kutusu (5+ Hata)',
     kpi_latency: 'Ort. Gecikme', kpi_routed: 'Başarılı / Hatalı',
     set_pool: '1. Havuz & Tarama Motoru', set_router: '2. Router & Akıllı Kurallar',
-    set_sec: '3. Güvenlik & Çift Katman', set_auto: '4. Otomasyon, Export & Yedekleme'
+    set_sec: '3. Güvenlik & Çift Katman', set_auto: '4. Otomasyon, Export & Yedekleme',
+    tier_working: 'Çalışan Havuz', tier_discovered: 'Bulunan IP', tier_trash: 'Çöp Kutusu', tier_all: 'Tüm Kayıtlar',
+    btn_pool_guide: 'ℹ Havuz Rehberi', btn_test_working: 'Çalışanları Test Et', btn_test_discovered: 'Bulunanları Test Et', btn_empty_trash: 'Çöpü Boşalt',
+    btn_speed_waf: 'Hız & WAF', btn_recover: 'Kurtar', btn_clean_dead: 'Ölüleri Temizle',
+    btn_fetch_check: 'Tümünü Çek & Test Et', btn_fetch_only: 'Sadece Tümünü Çek', btn_local_tunnels: 'Yerel Tünelleri Bul (Tor/V2Ray)', btn_restore_sources: 'Varsayılan Kaynakları Yükle', btn_scan_cidr: 'CIDR Tara',
+    th_addr: 'Adres', th_proto: 'Protokol', th_status: 'Durum', th_iptype: 'IP Tipi', th_lat: 'Gecikme / Hız', th_uptime: 'Uptime / İstatistik',
+    th_anon: 'Anonimlik / Etiket', th_country: 'Ülke / ISP', th_source: 'Kaynak', th_actions: 'İşlemler',
+    th_src_name: 'Ad', th_found_alive: 'Bulunan / Canlı', th_yield: 'Verim', th_last_fetched: 'Son Çekim', th_last_tested: 'Son Test', th_enabled: 'Aktif'
   },
   en: {
     nav_pool: 'Proxy Pool', nav_lab: 'Request Lab', nav_analytics: 'Analytics & Matrix',
@@ -847,7 +959,14 @@ const i18n = {
     kpi_working: 'Working Pool (5m)', kpi_discovered: 'Discovered', kpi_trash: 'Trash Bin (5+ Fails)',
     kpi_latency: 'Avg Latency', kpi_routed: 'Routed OK / Fail',
     set_pool: '1. Pool & Scanner Engine', set_router: '2. Router & Smart Auto-Rules',
-    set_sec: '3. Security & Multi-Hop Chaining', set_auto: '4. Automation, Scheduled Export & Backup'
+    set_sec: '3. Security & Multi-Hop Chaining', set_auto: '4. Automation, Scheduled Export & Backup',
+    tier_working: 'Working Pool', tier_discovered: 'Discovered IPs', tier_trash: 'Trash Bin', tier_all: 'All Entries',
+    btn_pool_guide: 'ℹ Pool Guide', btn_test_working: 'Test Working', btn_test_discovered: 'Test Discovered', btn_empty_trash: 'Empty Trash',
+    btn_speed_waf: 'Speed & WAF', btn_recover: 'Recover', btn_clean_dead: 'Clean Dead',
+    btn_fetch_check: 'Fetch All & Auto-Check', btn_fetch_only: 'Fetch All Only', btn_local_tunnels: 'Discover Local Tunnels (Tor/V2Ray)', btn_restore_sources: 'Restore Default Sources', btn_scan_cidr: 'Scan CIDR',
+    th_addr: 'Address', th_proto: 'Protocol', th_status: 'Status', th_iptype: 'IP Type', th_lat: 'Latency / Speed', th_uptime: 'Uptime / Stats',
+    th_anon: 'Anonymity / Tags', th_country: 'Country / ISP', th_source: 'Source', th_actions: 'Actions',
+    th_src_name: 'Name', th_found_alive: 'Found / Alive', th_yield: 'Yield', th_last_fetched: 'Last Fetched', th_last_tested: 'Last Tested', th_enabled: 'Enabled'
   }
 };
 
@@ -864,6 +983,11 @@ function toggleLang() {
       if (sp) sp.textContent = dict[k]; else el.textContent = dict[k];
     }
   });
+  updateInfographicLang();
+  if (window._lastPoolPageMeta) {
+    const m = window._lastPoolPageMeta;
+    renderPoolPagination(m.totalCount, m.page, m.totalPages, m.pageSize);
+  }
 }
 
 function showTab(name, btn) {
@@ -879,6 +1003,7 @@ function showTab(name, btn) {
   if (name === 'lab') updateLabSnippets();
   if (name === 'apidocs') loadApiDocs();
   if (name === 'publishers') loadPublishers();
+  if (name === 'pool' || name === 'router') maybeShowInfographic(name);
 }
 
 async function api(url, opts = {}) {
@@ -973,23 +1098,139 @@ async function createNewApiKey() {
 async function toggleApiKey(id) { await api('/api/keys/' + id + '/toggle', { method:'POST' }); loadApiDocs(); }
 async function deleteApiKey(id) { await api('/api/keys/' + id, { method:'DELETE' }); loadApiDocs(); }
 
+const PUB_SCHEMAS = {
+  WebPost: {
+    hint: 'Sends an HTTP POST request with the formatted Working proxy list in the body.',
+    host: ['Endpoint URL', 'https://example.com/api/proxies', true],
+    port: ['', '', false],
+    path: ['', '', false],
+    user: ['', '', false],
+    pass: ['', '', false],
+    extra: ['Custom Headers (Optional)', 'Authorization: Bearer token', true],
+    ssl: false
+  },
+  Ftp: {
+    hint: 'Uploads the Working proxy list file to an FTP / FTPS server.',
+    host: ['FTP Host', 'ftp.example.com', true],
+    port: ['Port (default 21)', '21', true],
+    path: ['Remote File Path', '/public_html/proxies.txt', true],
+    user: ['Username', 'ftpuser', true],
+    pass: ['Password', '••••••', true],
+    extra: ['', '', false],
+    ssl: true
+  },
+  SshSftp: {
+    hint: 'Uploads the Working proxy list via SFTP and optionally runs a post-upload SSH command.',
+    host: ['SSH Host', '192.168.1.50', true],
+    port: ['Port (default 22)', '22', true],
+    path: ['Remote File Path', '/var/www/proxies.txt', true],
+    user: ['SSH Username', 'root', true],
+    pass: ['SSH Password', '••••••', true],
+    extra: ['Post-Upload SSH Command (Optional)', 'systemctl reload haproxy', true],
+    ssl: false
+  },
+  NetworkSmb: {
+    hint: 'Writes the Working proxy list directly to a UNC network share or mapped drive.',
+    host: ['', '', false],
+    port: ['', '', false],
+    path: ['UNC Share or Drive Path', '\\\\server\\share\\proxies.txt', true],
+    user: ['Username (Optional)', '', true],
+    pass: ['Password (Optional)', '', true],
+    extra: ['', '', false],
+    ssl: false
+  },
+  EmailSmtp: {
+    hint: 'Emails the Working proxy list periodically via an SMTP server.',
+    host: ['SMTP Server', 'smtp.gmail.com', true],
+    port: ['Port (default 587)', '587', true],
+    path: ['', '', false],
+    user: ['Sender / Login Email', 'sender@example.com', true],
+    pass: ['SMTP Password / App Key', '••••••', true],
+    extra: ['Recipient Email', 'team@example.com', true],
+    ssl: true
+  },
+  MySql: {
+    hint: 'Synchronizes the Working proxy pool into a MySQL table (auto-creates/updates rows).',
+    host: ['MySQL Server', '127.0.0.1', true],
+    port: ['Port (default 3306)', '3306', true],
+    path: ['Database Name', 'proxy_db', true],
+    user: ['DB Username', 'root', true],
+    pass: ['DB Password', '••••••', true],
+    extra: ['Table Name', 'working_proxies', true],
+    ssl: true
+  }
+};
+
+function selectPublisherType(type) {
+  document.getElementById('pubType').value = type;
+  document.querySelectorAll('#pubTypePills button').forEach(b => {
+    b.className = 'btn' + (b.getAttribute('data-pubtype') === type ? ' primary' : '');
+  });
+  const s = PUB_SCHEMAS[type] || PUB_SCHEMAS.WebPost;
+  const hint = document.getElementById('pubTypeHint');
+  if (hint) hint.textContent = s.hint;
+
+  const map = [
+    ['wrapPubHost', 'lblPubHost', 'pubHost', s.host],
+    ['wrapPubPort', 'lblPubPort', 'pubPort', s.port],
+    ['wrapPubPath', 'lblPubPath', 'pubPath', s.path],
+    ['wrapPubUser', 'lblPubUser', 'pubUser', s.user],
+    ['wrapPubPass', 'lblPubPass', 'pubPass', s.pass],
+    ['wrapPubExtra', 'lblPubExtra', 'pubExtra', s.extra]
+  ];
+  map.forEach(([wrapId, lblId, inpId, cfg]) => {
+    const w = document.getElementById(wrapId);
+    const l = document.getElementById(lblId);
+    const i = document.getElementById(inpId);
+    if (!w || !l || !i) return;
+    w.style.display = cfg[2] ? '' : 'none';
+    if (cfg[2]) {
+      l.textContent = cfg[0];
+      i.placeholder = cfg[1];
+    }
+  });
+  const sslWrap = document.getElementById('wrapPubSsl');
+  if (sslWrap) sslWrap.style.display = s.ssl ? '' : 'none';
+}
+
+function onPubFilterChange() {
+  const lvl = document.getElementById('pubFilterLevel')?.value;
+  const row = document.getElementById('pubCustomFilterRow');
+  if (row) row.style.display = lvl === 'Custom' ? 'flex' : 'none';
+}
+
+function formatFilterBadge(p) {
+  const lvl = p.filterLevel || 'CleanStandard';
+  if (lvl === 'StrictHighTrust') return '<span class="pill alive">Strict ≥70</span>';
+  if (lvl === 'AllWorking') return '<span class="pill">All Working</span>';
+  if (lvl === 'Custom') return `<span class="pill proto">Custom ≥${p.minScore || 0}</span>`;
+  return '<span class="pill alive">Clean ≥40</span>';
+}
+
 async function loadPublishers() {
+  selectPublisherType(document.getElementById('pubType').value || 'WebPost');
+  onPubFilterChange();
   const list = await api('/api/publishers'); if (!list) return;
+  const activeCount = list.filter(p => p.enabled).length;
+  const ca = document.getElementById('pubCountActive');
+  const ct = document.getElementById('pubCountTotal');
+  if (ca) ca.textContent = `${activeCount} Active`;
+  if (ct) ct.textContent = `${list.length} Total`;
   document.getElementById('pubRows').innerHTML = list.map(p => `
     <tr>
       <td><b>${p.name}</b></td>
       <td><span class="pill proto">${p.type}</span></td>
-      <td><code>${p.host || p.remotePath}</code> ${p.remotePath && p.host ? `<span class="hint">${p.remotePath}</span>` : ''}</td>
-      <td class="mono">${p.intervalMinutes}m (${p.exportFormat})</td>
+      <td><code>${p.host || p.remotePath || '-'}</code> ${p.remotePath && p.host ? `<span class="hint">${p.remotePath}</span>` : ''}</td>
+      <td class="mono">${p.intervalMinutes}m • ${p.exportFormat} ${formatFilterBadge(p)}</td>
       <td><span class="pill ${p.enabled ? 'alive' : 'dead'}">${p.enabled ? 'ON' : 'OFF'}</span></td>
-      <td style="font-size:12px">${p.lastRunUtc ? new Date(p.lastRunUtc).toLocaleTimeString() : '-'} • <span style="color:var(--muted)">${p.lastStatus || ''}</span></td>
+      <td style="font-size:12px">${p.lastRunUtc ? new Date(p.lastRunUtc).toLocaleTimeString() : '-'} • <span style="color:var(--muted)">${p.lastStatus || 'Never run'}</span></td>
       <td style="white-space:nowrap">
         <button class="btn primary" onclick="runPublisher('${p.id}')">Run Now</button>
-        <button class="btn" onclick="togglePublisher('${p.id}')">Toggle</button>
+        <button class="btn" onclick="togglePublisher('${p.id}')">${p.enabled ? 'Pause' : 'Enable'}</button>
         <button class="btn red" onclick="delPublisher('${p.id}')">✕</button>
       </td>
     </tr>
-  `).join('') || '<tr><td colspan="7" class="hint">No publishers configured yet.</td></tr>';
+  `).join('') || '<tr><td colspan="7" class="hint">No publishers configured yet. Select a target type above to add one.</td></tr>';
 }
 async function addPublisher() {
   await api('/api/publishers', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({
@@ -997,6 +1238,10 @@ async function addPublisher() {
     type: document.getElementById('pubType').value,
     intervalMinutes: +document.getElementById('pubInt').value || 15,
     exportFormat: document.getElementById('pubFmt').value,
+    filterLevel: document.getElementById('pubFilterLevel').value,
+    excludeMitm: document.getElementById('pubExclMitm').checked,
+    excludeBlacklisted: document.getElementById('pubExclBl').checked,
+    minScore: +document.getElementById('pubMinScore').value || 0,
     host: document.getElementById('pubHost').value,
     port: +document.getElementById('pubPort').value || 0,
     username: document.getElementById('pubUser').value,
@@ -1010,7 +1255,7 @@ async function addPublisher() {
 }
 async function runPublisher(id) {
   const r = await api('/api/publishers/' + id + '/run', { method:'POST' });
-  if (r) alert(r.message);
+  if (r) showToast(r.message, 'ok');
   loadPublishers();
 }
 async function togglePublisher(id) { await api('/api/publishers/' + id + '/toggle', { method:'POST' }); loadPublishers(); }
@@ -1070,6 +1315,7 @@ async function refreshSummary() {
 
 function setTier(tier, btn) {
   currentTier = tier;
+  currentPoolPage = 1;
   ['tier-working','tier-discovered','tier-trash','tier-all'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.className = 'btn';
@@ -1077,8 +1323,19 @@ function setTier(tier, btn) {
   if (btn) btn.className = tier === 'working' ? 'btn green' : (tier === 'trash' ? 'btn red' : 'btn primary');
   loadProxies();
 }
-async function checkTier(tier) { await api('/api/proxies/check-tier?tier=' + tier, { method:'POST' }); refreshSummary(); }
-async function emptyTrash() { const r = await api('/api/proxies/empty-trash', { method:'POST' }); if (r) alert(`Emptied ${r.removed} trashed proxies.`); loadProxies(); refreshSummary(); }
+async function checkTier(tier, btn) {
+  await withBusy(btn || event?.currentTarget, async () => {
+    await api('/api/proxies/check-tier?tier=' + tier, { method:'POST' });
+    showToast(`Started ${tier} check batch.`, 'info');
+    refreshSummary();
+  });
+}
+async function emptyTrash() {
+  if (!confirm('Empty all non-pinned proxies from Trash Bin?')) return;
+  const r = await api('/api/proxies/empty-trash', { method:'POST' });
+  if (r) showToast(`Emptied ${r.removed} trashed proxies.`, 'ok');
+  loadProxies(); refreshSummary();
+}
 async function restoreTrash(id) { await api('/api/proxies/restore-trash?id=' + encodeURIComponent(id), { method:'POST' }); loadProxies(); refreshSummary(); }
 
 function buildExportUrl() {
@@ -1091,20 +1348,90 @@ function buildExportUrl() {
 function exportFiltered() { window.open(buildExportUrl()); }
 async function copyFiltered() {
   const r = await fetch(buildExportUrl());
-  if (r.ok) { await navigator.clipboard.writeText(await r.text()); alert('Exported list copied to clipboard!'); }
+  if (r.ok) { await navigator.clipboard.writeText(await r.text()); showToast('Exported list copied to clipboard!', 'ok'); }
 }
 
-async function loadProxies() {
-  const q = encodeURIComponent(document.getElementById('fSearch').value || '');
-  const proto = encodeURIComponent(document.getElementById('fProto').value || '');
-  const country = encodeURIComponent(document.getElementById('fCountry').value || '');
-  const ipType = encodeURIComponent(document.getElementById('fIpType').value || '');
-  const tag = encodeURIComponent(document.getElementById('fTag').value || '');
+function goPoolPage(p) {
+  currentPoolPage = Math.max(1, p);
+  loadProxies();
+  const sec = document.getElementById('tab-pool');
+  if (sec) sec.scrollIntoView({ behavior: 'auto', block: 'start' });
+}
+
+function renderPoolPagination(totalCount, page, totalPages, pageSize) {
+  window._lastPoolPageMeta = { totalCount, page, totalPages, pageSize };
+  const targets = [document.getElementById('poolPaginationTop'), document.getElementById('poolPagination')].filter(Boolean);
+  if (targets.length === 0) return;
+  const isTr = currentLang === 'tr';
+  if (totalCount === 0) {
+    targets.forEach(el => { el.innerHTML = `<span class="mono" style="font-size:12px;color:var(--muted)">${isTr ? '0 sonuç' : '0 results'}</span>`; });
+    return;
+  }
+  const start = (page - 1) * pageSize + 1;
+  const end = Math.min(totalCount, page * pageSize);
+
+  const pages = [];
+  const addP = (n) => { if (!pages.includes(n) && n >= 1 && n <= totalPages) pages.push(n); };
+  addP(1);
+  for (let i = page - 2; i <= page + 2; i++) addP(i);
+  addP(totalPages);
+  pages.sort((a, b) => a - b);
+
+  let btns = `<button type="button" class="btn" ${page <= 1 ? 'disabled' : ''} onclick="goPoolPage(1)" aria-label="${isTr ? 'İlk sayfa' : 'First page'}">«</button>`;
+  btns += `<button type="button" class="btn" ${page <= 1 ? 'disabled' : ''} onclick="goPoolPage(${page - 1})" aria-label="${isTr ? 'Önceki sayfa' : 'Previous page'}">${isTr ? '‹ Önceki' : '‹ Prev'}</button>`;
+  let prev = 0;
+  for (const n of pages) {
+    if (prev && n - prev > 1) btns += `<span style="color:var(--muted);padding:0 4px">…</span>`;
+    btns += `<button type="button" class="btn ${n === page ? 'primary' : ''}" onclick="goPoolPage(${n})" ${n === page ? 'aria-current="page"' : ''}>${n}</button>`;
+    prev = n;
+  }
+  btns += `<button type="button" class="btn" ${page >= totalPages ? 'disabled' : ''} onclick="goPoolPage(${page + 1})" aria-label="${isTr ? 'Sonraki sayfa' : 'Next page'}">${isTr ? 'Sonraki ›' : 'Next ›'}</button>`;
+  btns += `<button type="button" class="btn" ${page >= totalPages ? 'disabled' : ''} onclick="goPoolPage(${totalPages})" aria-label="${isTr ? 'Son sayfa' : 'Last page'}">»</button>`;
+
+  const summaryText = isTr
+    ? `Gösterilen: <b>${start}–${end}</b> / <b>${totalCount}</b> (Sayfa ${page}/${totalPages})`
+    : `Showing <b>${start}–${end}</b> of <b>${totalCount}</b> (Page ${page}/${totalPages})`;
+
+  const html = `
+    <span class="mono" style="font-size:12px;color:var(--muted)">${summaryText}</span>
+    <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">${btns}</div>
+  `;
+  targets.forEach(el => { el.innerHTML = html; });
+}
+
+async function loadProxies(resetPage = false) {
+  if (resetPage) currentPoolPage = 1;
+  const params = new URLSearchParams({
+    tier: currentTier,
+    notBlacklisted: document.getElementById('fNotBl').checked,
+    aliveOnly: document.getElementById('fAlive').checked,
+    page: currentPoolPage,
+    pageSize: POOL_PAGE_SIZE
+  });
+  const q = document.getElementById('fSearch').value || '';
+  const proto = document.getElementById('fProto').value || '';
+  const country = document.getElementById('fCountry').value || '';
+  const ipType = document.getElementById('fIpType').value || '';
+  const tag = document.getElementById('fTag').value || '';
   const maxScore = document.getElementById('fMaxScore').value || '';
-  const notBl = document.getElementById('fNotBl').checked;
-  const alive = document.getElementById('fAlive').checked;
-  const rows = await api(`/api/proxies?tier=${currentTier}&q=${q}&proto=${proto}&country=${country}&ipType=${ipType}&tag=${tag}&maxScore=${maxScore}&notBlacklisted=${notBl}&aliveOnly=${alive}&limit=500`);
-  if (!rows) return;
+  if (q) params.set('q', q);
+  if (proto) params.set('proto', proto);
+  if (country) params.set('country', country);
+  if (ipType) params.set('ipType', ipType);
+  if (tag) params.set('tag', tag);
+  if (maxScore !== '') params.set('maxScore', maxScore);
+  const data = await api('/api/proxies?' + params.toString());
+  if (!data) return;
+  const rows = Array.isArray(data) ? data : (data.items || []);
+  const page = Array.isArray(data) ? 1 : (data.page || 1);
+  const totalPages = Array.isArray(data) ? 1 : (data.totalPages || 1);
+  const totalCount = Array.isArray(data) ? rows.length : (data.totalCount ?? rows.length);
+  const pageSize = Array.isArray(data) ? POOL_PAGE_SIZE : (data.pageSize || POOL_PAGE_SIZE);
+  currentPoolPage = page;
+  renderPoolPagination(totalCount, page, totalPages, pageSize);
+  const rowsKey = JSON.stringify(rows);
+  if (window._lastProxiesKey === rowsKey) return;
+  window._lastProxiesKey = rowsKey;
   document.getElementById('poolRows').innerHTML = rows.map(p => {
     const it = p.ipType || 'Unknown';
     const itCls = it === 'Mobile' ? 'mobile' : (it === 'Residential' ? 'res' : (it === 'Datacenter' ? 'dc' : 'proto'));
@@ -1118,7 +1445,7 @@ async function loadProxies() {
       <td><span class="pill ${itCls}">${itLabel}</span></td>
       <td class="mono">${p.latencyMs} ms ${p.bandwidthKbps > 0 ? `<br><span style="color:var(--cyan);font-size:11px">${p.bandwidthKbps} KB/s</span>` : ''}</td>
       <td class="mono"><b>${p.score}</b> <span style="color:var(--mint);font-size:11px">(${p.uptimePercent ?? 0}%)</span><br><span style="color:var(--muted);font-size:10.5px">${p.successCount}✓/${p.failCount}✕ • ${kb}</span></td>
-      <td>${p.anonymity} ${(p.tags || []).map(t => `<span class="pill proto" style="cursor:pointer" onclick="removeTag('${p.id}','${t}')">${t} ×</span>`).join(' ')} <button class="btn" style="padding:1px 6px;font-size:10px" onclick="addTag('${p.id}')">+tag</button></td>
+      <td>${p.anonymity} ${(p.tags || []).map(t => `<button type="button" class="pill proto pill-btn" aria-label="Remove tag ${t}" onclick="removeTag('${p.id}','${t}')">${t} ×</button>`).join(' ')} <button class="btn" style="padding:1px 6px;font-size:10px" onclick="addTag('${p.id}')">+tag</button></td>
       <td>${p.countryCode || ''} ${p.country || ''} <span style="color:var(--muted);font-size:11px">${p.isp || p.asn || ''}</span></td>
       <td>${p.source}</td>
       <td style="white-space:nowrap">
@@ -1127,7 +1454,7 @@ async function loadProxies() {
         <button class="btn" onclick="benchmarkOne('${p.id}')" title="Speed & WAF">WAF</button>
         <button class="btn" onclick="toggleBlacklist('${p.id}')" title="Blacklist / Unblacklist">${p.isBlacklisted ? 'UnBL' : 'BL'}</button>
         <button class="btn" onclick="pinOne('${p.id}')">Pin</button>
-        <button class="btn red" onclick="delOne('${p.id}')">✕</button>
+        <button class="btn red" onclick="delOne('${p.id}')" aria-label="Delete proxy ${p.address}">✕</button>
       </td>
     </tr>`;
   }).join('');
@@ -1185,9 +1512,17 @@ function updateLabSnippets() {
 }
 function copySnippet() { navigator.clipboard.writeText(document.getElementById('labSnippet').textContent); }
 
+function onLabModeChange() {
+  const mode = document.getElementById('labMode')?.value;
+  const lbl = document.getElementById('lblLabRepeat');
+  if (lbl) lbl.textContent = mode === 'pool_each' ? 'Requests Per Proxy (1–500)' : 'Repeat Count (1–500)';
+}
+
 async function sendLabRequest() {
   const meta = document.getElementById('labRespMeta');
+  const out = document.getElementById('labResponse');
   meta.textContent = 'Sending...';
+  meta.className = 'badge';
   const res = await api('/api/request-lab/send', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -1198,14 +1533,26 @@ async function sendLabRequest() {
       country: document.getElementById('labCountry').value,
       ipType: document.getElementById('labIpType').value,
       tag: document.getElementById('labTag').value,
+      repeat: +(document.getElementById('labRepeat')?.value || 1),
+      concurrency: +(document.getElementById('labConc')?.value || 10),
       headers: document.getElementById('labHeaders').value,
       body: document.getElementById('labBody').value
     })
   });
   if (!res) { meta.textContent = 'Error'; return; }
+  if (res.isBatch) {
+    meta.textContent = `${res.successCount}/${res.total} OK • Avg ${res.avgLatencyMs} ms • ${(res.elapsedMs / 1000).toFixed(1)}s`;
+    meta.className = 'badge ' + (res.successCount > 0 ? 'ok' : 'off');
+    if (res.error) { out.textContent = res.error; return; }
+    const lines = (res.results || []).map(r =>
+      `[${String(r.index).padStart(3)}] ${r.success ? 'OK  ' : 'FAIL'} HTTP ${String(r.statusCode).padStart(3)} ${String(r.latencyMs).padStart(5)}ms  ${r.proxy}${r.error ? '  (' + r.error + ')' : ''}`
+    );
+    out.textContent = `Summary: ${res.successCount}/${res.total} succeeded | Avg Latency: ${res.avgLatencyMs} ms | Total: ${(res.elapsedMs / 1000).toFixed(2)}s\n\n` + lines.join('\n');
+    return;
+  }
   meta.textContent = `HTTP ${res.statusCode} • ${res.latencyMs} ms`;
   meta.className = 'badge ' + (res.success && res.statusCode >= 200 && res.statusCode < 400 ? 'ok' : 'off');
-  document.getElementById('labResponse').textContent = (res.headers ? res.headers + '\n\n' : '') + (res.body || '');
+  out.textContent = (res.headers ? res.headers + '\n\n' : '') + (res.body || '');
 }
 
 async function loadAnalytics() {
@@ -1234,12 +1581,12 @@ async function loadAnalytics() {
   `).join('') || '<tr><td colspan="5" class="hint">No traffic stats yet.</td></tr>';
 
   document.getElementById('countryMatrix').innerHTML = (a.countryMatrix || []).map(c => `
-    <div class="matrix-cell" onclick="filterByCountry('${c.country}')">
+    <button type="button" class="matrix-cell" onclick="filterByCountry('${c.country}')">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
         <b style="font-size:15px">${c.country}</b><span class="pill alive">${c.total}</span>
       </div>
       <div class="mono" style="font-size:11px;color:var(--muted)">MOB:${c.mobile} • RES:${c.residential} • DC:${c.datacenter} • ${c.avgLatencyMs}ms</div>
-    </div>
+    </button>
   `).join('') || '<div class="hint">No working proxies with GeoIP yet.</div>';
 
   document.getElementById('topPortsRows').innerHTML = (a.topPorts || []).map(pt => `
@@ -1273,40 +1620,92 @@ async function importProxies() {
 async function checkAll(onlyUnchecked) { await api(`/api/proxies/check-all?onlyUnchecked=${onlyUnchecked}`, { method:'POST' }); refreshSummary(); }
 async function checkOne(id) { await api(`/api/proxies/check-one?id=${encodeURIComponent(id)}`, { method:'POST' }); loadProxies(); }
 async function benchmarkOne(id) { await api(`/api/proxies/benchmark?id=${encodeURIComponent(id)}`, { method:'POST' }); loadProxies(); }
-async function benchmarkTop() { await api('/api/proxies/benchmark', { method:'POST' }); loadProxies(); }
+async function benchmarkTop(btn) { await withBusy(btn || event?.currentTarget, async () => { await api('/api/proxies/benchmark', { method:'POST' }); loadProxies(); }); }
 async function pinOne(id) { await api(`/api/proxies/pin?id=${encodeURIComponent(id)}`, { method:'POST' }); loadProxies(); }
 async function toggleBlacklist(id) { await api(`/api/proxies/blacklist?id=${encodeURIComponent(id)}`, { method:'POST' }); loadProxies(); }
 async function delOne(id) { await api(`/api/proxies?id=${encodeURIComponent(id)}`, { method:'DELETE' }); loadProxies(); refreshSummary(); }
 async function banFromLog(id) { await api(`/api/proxies/ban?id=${encodeURIComponent(id)}`, { method:'POST' }); loadRouter(); refreshSummary(); }
-async function cleanDead() { await api('/api/proxies/clean-dead', { method:'POST' }); loadProxies(); refreshSummary(); }
-async function recoverQuarantined() { const r = await api('/api/proxies/recover-quarantined', { method:'POST' }); if (r) alert(`Checked ${r.checked}, recovered ${r.recovered}`); loadProxies(); refreshSummary(); }
-async function pruneExpired() { const r = await api('/api/proxies/prune-expired', { method:'POST' }); if (r) alert(`Pruned ${r.pruned} expired.`); loadProxies(); refreshSummary(); }
+async function cleanDead() {
+  if (!confirm('Remove all dead non-pinned proxies?')) return;
+  await api('/api/proxies/clean-dead', { method:'POST' });
+  showToast('Dead proxies cleaned.', 'ok');
+  loadProxies(); refreshSummary();
+}
+async function recoverQuarantined(btn) { await withBusy(btn || event?.currentTarget, async () => { const r = await api('/api/proxies/recover-quarantined', { method:'POST' }); if (r) showToast(`Checked ${r.checked}, recovered ${r.recovered}`, 'ok'); loadProxies(); refreshSummary(); }); }
+async function pruneExpired() { const r = await api('/api/proxies/prune-expired', { method:'POST' }); if (r) showToast(`Pruned ${r.pruned} expired.`, 'ok'); loadProxies(); refreshSummary(); }
 async function addTag(id) { const tag = prompt('Enter custom tag:'); if (!tag) return; await api('/api/proxies/tag', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id, tag, action:'add' }) }); loadProxies(); }
 async function removeTag(id, tag) { await api('/api/proxies/tag', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ id, tag, action:'remove' }) }); loadProxies(); }
 async function restoreBackup() {
   const file = document.getElementById('restoreFile').files[0]; if (!file) return;
   const r = await api('/api/proxies/restore', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ json: await file.text(), merge: document.getElementById('restoreMerge').checked }) });
-  if (r) { alert(`Restored: ${r.addedProxies} proxies.`); loadProxies(); refreshSummary(); }
+  if (r) { showToast(`Restored: ${r.addedProxies} proxies.`, 'ok'); loadProxies(); refreshSummary(); }
 }
 async function toggleRouter() { await api('/api/router/toggle', { method:'POST' }); refreshSummary(); }
-function copyPublicIp() { if (window._publicIp && window._publicIp !== '-') navigator.clipboard.writeText(window._publicIp); }
+function copyPublicIp() {
+  if (window._publicIp && window._publicIp !== '-') {
+    navigator.clipboard.writeText(window._publicIp);
+    showToast(`Copied Public IP: ${window._publicIp}`, 'ok');
+  }
+}
 async function toggleWorker(key) { await api('/api/settings/toggle?key=' + key, { method:'POST' }); refreshSummary(); }
 async function toggleSystemProxy() { await api('/api/system-proxy/toggle?enable=' + (!window._sysProxyOn), { method:'POST' }); refreshSummary(); }
 
+function showToast(msg, type = 'info', durationMs = 3600) {
+  const host = document.getElementById('toastHost');
+  if (!host || !msg) return;
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  el.textContent = msg;
+  host.appendChild(el);
+  setTimeout(() => { el.remove(); }, durationMs);
+}
+
+async function withBusy(btn, fn) {
+  if (btn) btn.disabled = true;
+  try { return await fn(); }
+  finally { if (btn) btn.disabled = false; }
+}
+
+function fmtSourceTime(utc) {
+  if (!utc) return '<span style="color:var(--muted)">-</span>';
+  const d = new Date(utc);
+  if (isNaN(d.getTime())) return '<span style="color:var(--muted)">-</span>';
+  const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+  let rel;
+  if (diffSec < 60) rel = `${diffSec}s`;
+  else if (diffSec < 3600) rel = `${Math.floor(diffSec / 60)}m`;
+  else if (diffSec < 86400) rel = `${Math.floor(diffSec / 3600)}h`;
+  else rel = `${Math.floor(diffSec / 86400)}d`;
+  const now = new Date();
+  const sameDay = d.toDateString() === now.toDateString();
+  const ts = sameDay
+    ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return `<span title="${d.toLocaleString()}">${ts} <span style="color:var(--muted)">(${rel})</span></span>`;
+}
+
 async function loadSources() {
   const list = await api('/api/sources'); if (!list) return;
+  const key = JSON.stringify(list);
+  if (window._lastSourcesKey === key) return;
+  window._lastSourcesKey = key;
   document.getElementById('sourceRows').innerHTML = list.map((s, idx) => `
     <tr><td><b>${s.name}</b></td><td><span class="pill proto">${s.defaultProtocol}</span></td>
-    <td><code>${s.url}</code></td><td class="mono">${s.lastFoundCount} / <b style="color:var(--mint)">${s.aliveCount || 0}</b></td><td class="mono">${s.yieldPercent || 0}%</td><td><span class="pill ${s.enabled ? 'alive' : 'dead'}">${s.enabled ? 'ON' : 'OFF'}</span></td>
-    <td style="white-space:nowrap"><button class="btn" onclick="fetchOneSource(${idx})">Fetch</button> <button class="btn" onclick="toggleSource(${idx})">Toggle</button> <button class="btn red" onclick="delSource(${idx})">✕</button></td></tr>
+    <td><code>${s.url}</code></td><td class="mono">${s.lastFoundCount} / <b style="color:var(--mint)">${s.aliveCount || 0}</b></td><td class="mono">${s.yieldPercent || 0}%</td>
+    <td class="mono" style="white-space:nowrap;font-size:12px">${fmtSourceTime(s.lastFetchedUtc)}</td>
+    <td class="mono" style="white-space:nowrap;font-size:12px">${fmtSourceTime(s.lastTestedUtc)}</td>
+    <td><span class="pill ${s.enabled ? 'alive' : 'dead'}">${s.enabled ? 'ON' : 'OFF'}</span></td>
+    <td style="white-space:nowrap"><button class="btn" onclick="fetchOneSource(${idx}, this)">Fetch</button> <button class="btn" onclick="toggleSource(${idx})">Toggle</button> <button class="btn red" onclick="delSource(${idx})" aria-label="Delete source ${s.name}">✕</button></td></tr>
   `).join('');
 }
-async function discoverLocalTunnels() { await api('/api/finder/local-tunnels', { method:'POST' }); loadProxies(); refreshSummary(); }
-async function scanCidr() {
+async function discoverLocalTunnels(btn) { await withBusy(btn || event?.currentTarget, async () => { await api('/api/finder/local-tunnels', { method:'POST' }); loadProxies(); refreshSummary(); }); }
+async function scanCidr(btn) {
   const cidr = document.getElementById('cidrInput').value.trim(), ports = document.getElementById('cidrPorts').value.trim();
   if (!cidr) return;
-  await api(`/api/finder/scan-cidr?cidr=${encodeURIComponent(cidr)}&ports=${encodeURIComponent(ports)}&autoCheck=true`, { method:'POST' });
-  loadProxies(); refreshSummary();
+  await withBusy(btn || event?.currentTarget, async () => {
+    await api(`/api/finder/scan-cidr?cidr=${encodeURIComponent(cidr)}&ports=${encodeURIComponent(ports)}&autoCheck=true`, { method:'POST' });
+    loadProxies(); refreshSummary();
+  });
 }
 async function bulkAddSources() {
   const urls = document.getElementById('bulkSrcBox').value, protocol = document.getElementById('bulkSrcProto').value;
@@ -1314,8 +1713,15 @@ async function bulkAddSources() {
   await api('/api/sources/bulk', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ urls, protocol }) });
   document.getElementById('bulkSrcBox').value = ''; loadSources();
 }
-async function fetchOneSource(idx) { await api('/api/sources/fetch-one?index=' + idx, { method:'POST' }); loadSources(); loadProxies(); refreshSummary(); }
-async function resetDefaultSources() { await api('/api/sources/reset-defaults', { method:'POST' }); loadSources(); }
+async function fetchOneSource(idx, btn) {
+  await withBusy(btn || event?.currentTarget, async () => {
+    const r = await api('/api/sources/fetch-one?index=' + idx, { method:'POST' });
+    if (r) showToast(`Fetched ${r.found} proxies (${r.added} new).`, 'ok');
+    window._lastSourcesKey = null;
+    loadSources(); loadProxies(); refreshSummary();
+  });
+}
+async function resetDefaultSources(btn) { await withBusy(btn || event?.currentTarget, async () => { await api('/api/sources/reset-defaults', { method:'POST' }); window._lastSourcesKey = null; loadSources(); }); }
 async function addSource() {
   const name = document.getElementById('srcName').value.trim() || 'Custom', url = document.getElementById('srcUrl').value.trim(), defaultProtocol = document.getElementById('srcProto').value;
   if (!url) return;
@@ -1358,6 +1764,8 @@ async function loadSettings() {
   document.getElementById('sSchedPath').value = s.settings.scheduledExportPath || 'data/exports/working.txt';
   const st = await api('/api/system/startup');
   if (st) document.getElementById('sWinStartup').checked = !!st.enabled;
+  const svc = await api('/api/system/service');
+  renderServiceStatus(svc);
   if (r && r.config) {
     document.getElementById('sRetries').value = r.config.maxRetries;
     document.getElementById('sSticky').value = r.config.stickySeconds;
@@ -1413,7 +1821,7 @@ async function saveSettings() {
     fallbackToDirectOnEmpty: document.getElementById('sDirectFb').checked
   }) });
   refreshSummary();
-  alert('Settings saved!');
+  showToast('Settings saved!', 'ok');
 }
 
 async function loadEmulation() {
@@ -1427,7 +1835,7 @@ async function loadEmulation() {
   document.getElementById('mockRows').innerHTML = (e.customMocks || []).map(m => `
     <tr><td><b>${m.name}</b></td><td><code>${m.hostPattern}</code></td><td><code>${m.pathPattern}</code></td>
     <td class="mono">${m.statusCode}</td><td><code>${(m.body || '').slice(0,60)}</code></td>
-    <td><button class="btn red" onclick="delMock('${m.id}')">✕</button></td></tr>
+    <td><button class="btn red" onclick="delMock('${m.id}')" aria-label="Delete mock ${m.name}">✕</button></td></tr>
   `).join('');
 }
 async function saveEmulation() {
@@ -1448,7 +1856,14 @@ async function addMock() {
   }) }); loadEmulation();
 }
 async function delMock(id) { await api('/api/emulation/mocks/' + id, { method:'DELETE' }); loadEmulation(); }
-async function runFinder(autoCheck) { await api(`/api/finder/run?autoCheck=${autoCheck}`, { method:'POST' }); loadSources(); loadProxies(); refreshSummary(); }
+async function runFinder(autoCheck) {
+  await withBusy(event?.currentTarget, async () => {
+    const r = await api(`/api/finder/run?autoCheck=${autoCheck}`, { method:'POST' });
+    if (r) showToast(`Fetched ${r.found} proxies (${r.added} new).`, 'ok');
+    window._lastSourcesKey = null;
+    loadSources(); loadProxies(); refreshSummary();
+  });
+}
 
 async function loadRouter() {
   const r = await api('/api/router'); if (!r) return;
@@ -1458,10 +1873,10 @@ async function loadRouter() {
   document.getElementById('rBlocked').textContent = r.stats.blockedRequests ?? 0;
   document.getElementById('rTopDomains').innerHTML = (r.stats.topDomains || []).map(d => `<code>${d.domain}</code> (${d.hits})`).join(', ') || '-';
   document.getElementById('gwList').innerHTML = (r.config.virtualGateways || []).map(g =>
-    `<div><code>:${g.port}</code> <b>${g.name}</b> → ${g.countryCode || 'ANY'} ${g.requiredIpType || ''} ${g.requiredTag || ''} <button class="btn red" style="padding:2px 6px" onclick="delGateway(${g.port})">✕</button></div>`
+    `<div><code>:${g.port}</code> <b>${g.name}</b> → ${g.countryCode || 'ANY'} ${g.requiredIpType || ''} ${g.requiredTag || ''} <button class="btn red" style="padding:2px 6px" onclick="delGateway(${g.port})" aria-label="Delete gateway ${g.port}">✕</button></div>`
   ).join('') || 'No virtual gateway ports.';
   document.getElementById('rulesList').innerHTML = (r.config.rules || []).map(ru =>
-    `<div><code>${ru.domainPattern}</code> → ${ru.direct ? 'DIRECT' : (ru.countryCode || 'ANY')} ${ru.requiredIpType || ''} <button class="btn red" style="padding:2px 6px" onclick="delRule('${ru.id}')">✕</button></div>`
+    `<div><code>${ru.domainPattern}</code> → ${ru.direct ? 'DIRECT' : (ru.countryCode || 'ANY')} ${ru.requiredIpType || ''} <button class="btn red" style="padding:2px 6px" onclick="delRule('${ru.id}')" aria-label="Delete rule ${ru.domainPattern}">✕</button></div>`
   ).join('') || 'No custom rules.';
 
   const fs = document.getElementById('logFilterStatus').value;
@@ -1472,13 +1887,17 @@ async function loadRouter() {
     if (fq && !(l.targetHost || '').toLowerCase().includes(fq) && !(l.upstreamProxy || '').toLowerCase().includes(fq)) return false;
     return true;
   });
-  document.getElementById('logRows').innerHTML = logs.map(l => `
-    <tr><td class="mono">${new Date(l.timestampUtc).toLocaleTimeString()}</td><td>${l.clientProtocol}</td>
-    <td><code>${l.targetHost}</code></td><td><code>${l.upstreamProxy}</code></td>
-    <td><span class="pill ${l.success ? 'alive' : 'dead'}">${l.success ? 'OK' : 'FAIL'}</span></td>
-    <td class="mono">${l.latencyMs} ms</td><td class="mono">${l.bytesTransferred} B</td>
-    <td>${l.upstreamProxy && l.upstreamProxy.includes('://') ? `<button class="btn red" style="padding:2px 7px" onclick="banFromLog('${l.upstreamProxy}')">Ban</button>` : ''}</td></tr>
-  `).join('');
+  const logsKey = JSON.stringify(logs);
+  if (window._lastRouterLogsKey !== logsKey) {
+    window._lastRouterLogsKey = logsKey;
+    document.getElementById('logRows').innerHTML = logs.map(l => `
+      <tr><td class="mono">${new Date(l.timestampUtc).toLocaleTimeString()}</td><td>${l.clientProtocol}</td>
+      <td><code>${l.targetHost}</code></td><td><code>${l.upstreamProxy}</code></td>
+      <td><span class="pill ${l.success ? 'alive' : 'dead'}">${l.success ? 'OK' : 'FAIL'}</span></td>
+      <td class="mono">${l.latencyMs} ms</td><td class="mono">${l.bytesTransferred} B</td>
+      <td>${l.upstreamProxy && l.upstreamProxy.includes('://') ? `<button class="btn red" style="padding:2px 7px" onclick="banFromLog('${l.upstreamProxy}')">Ban</button>` : ''}</td></tr>
+    `).join('');
+  }
 }
 
 async function addGateway() {
@@ -1503,11 +1922,30 @@ async function addRule() {
 }
 async function delRule(id) { await api('/api/router/rules/' + id, { method:'DELETE' }); loadRouter(); }
 async function toggleWinStartup(enable) { await api('/api/system/startup?enable=' + enable, { method:'POST' }); }
-async function testWebhook() { const r = await api('/api/settings/test-webhook', { method:'POST' }); alert(r ? 'Webhook ping sent!' : 'Failed'); }
+function renderServiceStatus(svc) {
+  const b = document.getElementById('sWinSvcBadge');
+  const bi = document.getElementById('btnSvcInstall');
+  const bt = document.getElementById('btnSvcToggle');
+  const bu = document.getElementById('btnSvcUninstall');
+  if (!b || !svc) return;
+  window._svcRunning = !!svc.running;
+  b.textContent = svc.state || 'Unknown';
+  b.className = 'badge ' + (svc.running ? 'ok' : (svc.installed ? 'warn' : ''));
+  if (bi) bi.style.display = svc.installed ? 'none' : '';
+  if (bt) { bt.style.display = svc.installed ? '' : 'none'; bt.textContent = svc.running ? 'Stop Service' : 'Start Service'; }
+  if (bu) bu.style.display = svc.installed ? '' : 'none';
+}
+async function serviceAction(action) {
+  const r = await api('/api/system/service?action=' + encodeURIComponent(action), { method:'POST' });
+  if (r && r.status) renderServiceStatus(r.status);
+  else { const svc = await api('/api/system/service'); renderServiceStatus(svc); }
+  if (r && r.message) showToast(r.message, 'info');
+}
+async function testWebhook() { const r = await api('/api/settings/test-webhook', { method:'POST' }); showToast(r ? 'Webhook ping sent!' : 'Webhook failed', r ? 'ok' : 'err'); }
 async function testRoute() {
   const url = document.getElementById('testRouteUrl').value || 'http://httpbin.org/ip';
   const r = await api('/api/router/test-route', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ url }) });
-  if (r) alert(`Route Test (${r.latencyMs} ms) -> HTTP ${r.statusCode}\n\n${r.snippet}`);
+  if (r) showToast(`Route Test (${r.latencyMs} ms) -> HTTP ${r.statusCode}\n${r.snippet}`, 'ok', 6000);
 }
 
 try {
@@ -1517,8 +1955,96 @@ try {
   });
 } catch {}
 
+let _activeInfoKind = null;
+function getInfoSrc(kind) {
+  const lang = currentLang === 'tr' ? 'tr' : 'en';
+  return `/assets/${kind}-${lang}.jpg`;
+}
+function updateInfographicLang() {
+  const isTr = currentLang === 'tr';
+  const pi = document.getElementById('poolInfoImg');
+  const ri = document.getElementById('routerInfoImg');
+  const pt = document.getElementById('poolInfoTitle');
+  const rt = document.getElementById('routerInfoTitle');
+  if (pi) pi.src = getInfoSrc('pool');
+  if (ri) ri.src = getInfoSrc('router');
+  if (pt) pt.textContent = isTr ? 'Proxy Pool (Havuz) Nasıl Çalışır?' : 'How Proxy Pool Works (Lifecycle)';
+  if (rt) rt.textContent = isTr ? 'Proxy Router Nasıl Davranır?' : 'How Proxy Router Works';
+  if (_activeInfoKind) {
+    const mi = document.getElementById('infoModalImg');
+    const mt = document.getElementById('infoModalTitle');
+    if (mi) mi.src = getInfoSrc(_activeInfoKind);
+    if (mt) mt.textContent = _activeInfoKind === 'pool'
+      ? (isTr ? 'CheckProxy Pool (Proxy Havuzu) Nedir?' : 'What is CheckProxy Pool?')
+      : (isTr ? 'CheckProxy Router Nedir? Nasıl Davranır?' : 'What is CheckProxy Router?');
+  }
+}
+let _lastFocusedBeforeModal = null;
+function openInfographic(kind) {
+  _lastFocusedBeforeModal = document.activeElement;
+  _activeInfoKind = kind;
+  updateInfographicLang();
+  const m = document.getElementById('infographicModal');
+  if (m) {
+    m.style.display = 'flex';
+    const closeBtn = m.querySelector('button');
+    if (closeBtn) closeBtn.focus();
+  }
+}
+function closeInfographic() {
+  const m = document.getElementById('infographicModal');
+  if (m) m.style.display = 'none';
+  if (_activeInfoKind) localStorage.setItem('cp_seen_info_v2_' + _activeInfoKind, '1');
+  _activeInfoKind = null;
+  if (_lastFocusedBeforeModal && typeof _lastFocusedBeforeModal.focus === 'function') {
+    _lastFocusedBeforeModal.focus();
+  }
+  _lastFocusedBeforeModal = null;
+}
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    const m = document.getElementById('infographicModal');
+    if (m && m.style.display === 'flex') closeInfographic();
+  }
+});
+function maybeShowInfographic(kind) {
+  if (new URLSearchParams(location.search).get('notour') === '1' || location.hash) return;
+  if (!localStorage.getItem('cp_seen_info_v2_' + kind)) {
+    openInfographic(kind);
+  }
+}
+
+function initTabFromUrl() {
+  const hashTab = (location.hash || '').replace(/^#/, '').trim();
+  const qTab = new URLSearchParams(location.search).get('tab');
+  const t = hashTab || qTab;
+  if (t && document.getElementById('tab-' + t)) {
+    const btn = document.querySelector(`nav.side-nav button[onclick*="'${t}'"]`);
+    showTab(t, btn);
+  }
+}
+
 refreshSummary(); loadProxies(); updateLabSnippets();
-setInterval(() => { refreshSummary(); if (!document.getElementById('tab-router').classList.contains('hidden')) loadRouter(); }, 2500);
+updateInfographicLang();
+initTabFromUrl();
+if (document.readyState === 'loading') {
+  window.addEventListener('DOMContentLoaded', () => maybeShowInfographic('pool'));
+} else {
+  maybeShowInfographic('pool');
+}
+setInterval(() => { refreshSummary(); if (!document.getElementById('tab-router').classList.contains('hidden')) loadRouter(); if (!document.getElementById('tab-finder').classList.contains('hidden')) loadSources(); }, 2500);
 </script>
+<div id="toastHost" class="toast-host" aria-live="polite" aria-atomic="true"></div>
+<div id="infographicModal" role="dialog" aria-modal="true" aria-labelledby="infoModalTitle" onclick="if(event.target===this)closeInfographic()" style="display:none;position:fixed;inset:0;z-index:9999;background:rgba(2,6,23,0.85);backdrop-filter:blur(4px);align-items:center;justify-content:center;padding:24px">
+  <div style="background:#0f172a;border:1px solid var(--border);border-radius:14px;max-width:1100px;width:100%;max-height:92vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,0.6)">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border)">
+      <strong id="infoModalTitle" style="font-size:15px">Infographic</strong>
+      <button class="btn primary" onclick="closeInfographic()">Close</button>
+    </div>
+    <div style="padding:12px;overflow:auto;text-align:center">
+      <img id="infoModalImg" src="" alt="Infographic" style="max-width:100%;max-height:76vh;border-radius:8px"/>
+    </div>
+  </div>
+</div>
 </body>
 </html>

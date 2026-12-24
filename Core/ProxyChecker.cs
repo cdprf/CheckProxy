@@ -152,6 +152,9 @@ public class ProxyCheckerService
             {
                 Proxy = webProxy,
                 UseProxy = true,
+                UseCookies = false,
+                MaxConnectionsPerServer = 1,
+                EnableMultipleHttp2Connections = false,
                 PooledConnectionLifetime = TimeSpan.Zero,
                 ConnectTimeout = TimeSpan.FromMilliseconds(timeoutMs),
                 AllowAutoRedirect = false,
@@ -184,7 +187,7 @@ public class ProxyCheckerService
                 return entry;
             }
 
-            var body = await resp.Content.ReadAsStringAsync(ct);
+            var body = await ReadBodyCappedAsync(resp.Content, 32 * 1024, ct);
             entry.IsAlive = true;
             entry.SuccessCount++;
             entry.ConsecutiveFails = 0;
@@ -267,10 +270,11 @@ public class ProxyCheckerService
         string testUrl,
         Action<ProxyEntry, int, int>? onProgress = null,
         CancellationToken ct = default,
-        bool requireHttpsVerify = false)
+        bool requireHttpsVerify = false,
+        bool collectResults = true)
     {
-        var list = candidates.ToList();
-        var results = new ConcurrentBag<ProxyEntry>();
+        var list = candidates as IList<ProxyEntry> ?? candidates.ToList();
+        var results = collectResults ? new ConcurrentBag<ProxyEntry>() : null;
         var channel = Channel.CreateUnbounded<ProxyEntry>();
         foreach (var c in list)
             await channel.Writer.WriteAsync(c, ct);
@@ -285,14 +289,27 @@ public class ProxyCheckerService
             await foreach (var item in channel.Reader.ReadAllAsync(ct))
             {
                 var checkedItem = await CheckAsync(item, timeoutMs, testUrl, detectProtocolIfUnknown: false, ct, requireHttpsVerify);
-                results.Add(checkedItem);
+                results?.Add(checkedItem);
                 int done = Interlocked.Increment(ref completed);
                 onProgress?.Invoke(checkedItem, done, total);
             }
         }, ct));
 
         await Task.WhenAll(tasks);
-        return results.ToList();
+        return results?.ToList() ?? new List<ProxyEntry>();
+    }
+
+    private static async Task<string> ReadBodyCappedAsync(HttpContent content, int maxBytes, CancellationToken ct)
+    {
+        await using var stream = await content.ReadAsStreamAsync(ct);
+        var buffer = new byte[Math.Min(maxBytes, 8192)];
+        using var ms = new MemoryStream();
+        int read;
+        while (ms.Length < maxBytes && (read = await stream.ReadAsync(buffer.AsMemory(0, Math.Min(buffer.Length, maxBytes - (int)ms.Length)), ct)) > 0)
+        {
+            ms.Write(buffer, 0, read);
+        }
+        return System.Text.Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
     }
 
     private static Uri ToWebProxyUri(ProxyEntry e)

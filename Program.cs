@@ -3,6 +3,7 @@ using System.Diagnostics;
 using CheckProxy.Core;
 using CheckProxy.Web;
 using Spectre.Console;
+using Panel = Spectre.Console.Panel;
 
 namespace CheckProxy;
 
@@ -82,13 +83,24 @@ public static class Program
         var webPortOpt = new Option<int>("--web", () => 5050, "Embedded Web UI port");
         var lanOpt = new Option<bool>("--lan", () => false, "Allow LAN access");
         var openOpt = new Option<bool>("--open", () => false, "Open Web UI in default browser");
+        var trayOpt = new Option<bool>("--tray", () => false, "Run in Windows System Tray without console window");
         var serveCmd = new Command("serve", "Start HTTP/SOCKS5 Proxy Router, Embedded Web UI, and background monitor")
+        {
+            httpPortOpt, socksPortOpt, webPortOpt, lanOpt, openOpt, trayOpt
+        };
+        serveCmd.SetHandler(async (httpPort, socksPort, webPort, allowLan, openBrowser, trayMode) =>
+        {
+            await RunServeAsync(httpPort, socksPort, webPort, allowLan, openBrowser, trayMode);
+        }, httpPortOpt, socksPortOpt, webPortOpt, lanOpt, openOpt, trayOpt);
+
+        // 4b. tray command (Background System Tray mode)
+        var trayCmd = new Command("tray", "Run CheckProxy in Windows System Tray (Router + Web UI + Background Monitor)")
         {
             httpPortOpt, socksPortOpt, webPortOpt, lanOpt, openOpt
         };
-        serveCmd.SetHandler(async (httpPort, socksPort, webPort, allowLan, openBrowser) =>
+        trayCmd.SetHandler(async (httpPort, socksPort, webPort, allowLan, openBrowser) =>
         {
-            await RunServeAsync(httpPort, socksPort, webPort, allowLan, openBrowser);
+            await RunServeAsync(httpPort, socksPort, webPort, allowLan, openBrowser, trayMode: true);
         }, httpPortOpt, socksPortOpt, webPortOpt, lanOpt, openOpt);
 
         // 5. tui command (Interactive Live Console Dashboard + Router + Web UI)
@@ -194,6 +206,7 @@ public static class Program
         root.AddCommand(findCmd);
         root.AddCommand(poolCmd);
         root.AddCommand(serveCmd);
+        root.AddCommand(trayCmd);
         root.AddCommand(tuiCmd);
         root.AddCommand(sourcesCmd);
         root.AddCommand(scanCmd);
@@ -300,6 +313,55 @@ public static class Program
         }, trUrlArg, trPortOpt);
         root.AddCommand(testRouteCmd);
 
+        // 13. service command (Windows Service management & SCM host)
+        var serviceCmd = new Command("service", "Install, remove, start, stop, or run CheckProxy as a Windows Service");
+        var svcInstall = new Command("install", "Install and start CheckProxy as a Windows Service");
+        svcInstall.SetHandler(() =>
+        {
+            var (ok, msg) = WindowsServiceManager.InstallAndStart();
+            AnsiConsole.MarkupLine(ok ? $"[green]{Markup.Escape(msg)}[/]" : $"[red]{Markup.Escape(msg)}[/]");
+        });
+        var svcUninstall = new Command("uninstall", "Stop and uninstall the CheckProxy Windows Service");
+        svcUninstall.SetHandler(() =>
+        {
+            var (ok, msg) = WindowsServiceManager.StopAndUninstall();
+            AnsiConsole.MarkupLine(ok ? $"[green]{Markup.Escape(msg)}[/]" : $"[red]{Markup.Escape(msg)}[/]");
+        });
+        var svcStart = new Command("start", "Start the CheckProxy Windows Service");
+        svcStart.SetHandler(() =>
+        {
+            var (ok, msg) = WindowsServiceManager.Start();
+            AnsiConsole.MarkupLine(ok ? $"[green]{Markup.Escape(msg)}[/]" : $"[red]{Markup.Escape(msg)}[/]");
+        });
+        var svcStop = new Command("stop", "Stop the CheckProxy Windows Service");
+        svcStop.SetHandler(() =>
+        {
+            var (ok, msg) = WindowsServiceManager.Stop();
+            AnsiConsole.MarkupLine(ok ? $"[green]{Markup.Escape(msg)}[/]" : $"[red]{Markup.Escape(msg)}[/]");
+        });
+        var svcStatus = new Command("status", "Check Windows Service status");
+        svcStatus.SetHandler(() =>
+        {
+            var st = WindowsServiceManager.GetStatus();
+            var color = st.Running ? "green" : (st.Installed ? "yellow" : "grey");
+            AnsiConsole.MarkupLine($"Windows Service ([cyan]{st.ServiceName}[/]): [{color}]{st.State}[/]");
+        });
+        var svcRun = new Command("run", "Internal entry point used by Windows Service Control Manager (SCM)");
+        svcRun.SetHandler(() =>
+        {
+            var poolCfg = new ProxyPool();
+            WindowsServiceHost.Run(WindowsServiceManager.ServiceName, ct =>
+                RunServeAsync(poolCfg.Router.HttpPort, poolCfg.Router.SocksPort, 5050, poolCfg.Router.AllowLan,
+                    openBrowser: false, trayMode: false, headlessService: true, externalCt: ct));
+        });
+        serviceCmd.AddCommand(svcInstall);
+        serviceCmd.AddCommand(svcUninstall);
+        serviceCmd.AddCommand(svcStart);
+        serviceCmd.AddCommand(svcStop);
+        serviceCmd.AddCommand(svcStatus);
+        serviceCmd.AddCommand(svcRun);
+        root.AddCommand(serviceCmd);
+
         return await root.InvokeAsync(args);
     }
 
@@ -381,8 +443,31 @@ public static class Program
         PrintProxyTable(alive.Take(30));
     }
 
-    private static async Task RunServeAsync(int httpPort, int socksPort, int webPort, bool allowLan, bool openBrowser)
+    private static async Task RunServeAsync(
+        int httpPort,
+        int socksPort,
+        int webPort,
+        bool allowLan,
+        bool openBrowser,
+        bool trayMode = false,
+        bool headlessService = false,
+        CancellationToken externalCt = default)
     {
+        if (trayMode)
+        {
+            Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+            TrayRunner.DetachConsole();
+
+            if (await TrayRunner.IsWebUiAliveAsync(webPort))
+            {
+                using var companionCts = externalCt.CanBeCanceled
+                    ? CancellationTokenSource.CreateLinkedTokenSource(externalCt)
+                    : new CancellationTokenSource();
+                await TrayRunner.RunTrayCompanionAsync(httpPort, socksPort, webPort, companionCts);
+                return;
+            }
+        }
+
         var pool = new ProxyPool();
         pool.Router.HttpPort = httpPort;
         pool.Router.SocksPort = socksPort;
@@ -393,8 +478,11 @@ public static class Program
         var router = new ProxyRouter(pool);
         var web = new WebServerHost(pool, checker, router);
 
-        using var cts = new CancellationTokenSource();
-        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+        using var cts = externalCt.CanBeCanceled
+            ? CancellationTokenSource.CreateLinkedTokenSource(externalCt)
+            : new CancellationTokenSource();
+        if (!trayMode && !headlessService)
+            Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
         router.Start();
         await web.StartAsync(webPort, allowLan, cts.Token);
@@ -404,15 +492,18 @@ public static class Program
             pool.UpsertRange(res, preserveStats: false);
         });
 
-        var webUrl = $"http://{(allowLan ? "0.0.0.0" : "127.0.0.1")}:{webPort}";
-        AnsiConsole.Write(new Panel(
-            $"[bold green]CheckProxy v2.0 Platform Running[/]\n" +
-            $"• [cyan]Web UI:[/]      {webUrl}\n" +
-            $"• [cyan]HTTP Proxy:[/]  127.0.0.1:{httpPort}\n" +
-            $"• [cyan]SOCKS5:[/]      127.0.0.1:{socksPort}\n" +
-            $"• [cyan]Pool:[/]        {pool.GetAll().Count} total ({pool.GetAlive().Count} alive)\n\n" +
-            $"[dim]Press Ctrl+C to stop.[/]")
-        { Border = BoxBorder.Rounded, Header = new PanelHeader(" 🌐 CheckProxy Router & Web UI ") });
+        if (!trayMode && !headlessService)
+        {
+            var webUrl = $"http://{(allowLan ? "0.0.0.0" : "127.0.0.1")}:{webPort}";
+            AnsiConsole.Write(new Panel(
+                $"[bold green]CheckProxy v2.0 Platform Running[/]\n" +
+                $"• [cyan]Web UI:[/]      {webUrl}\n" +
+                $"• [cyan]HTTP Proxy:[/]  127.0.0.1:{httpPort}\n" +
+                $"• [cyan]SOCKS5:[/]      127.0.0.1:{socksPort}\n" +
+                $"• [cyan]Pool:[/]        {pool.GetAll().Count} total ({pool.GetAlive().Count} alive)\n\n" +
+                $"[dim]Press Ctrl+C to stop.[/]")
+            { Border = BoxBorder.Rounded, Header = new PanelHeader(" 🌐 CheckProxy Router & Web UI ") });
+        }
 
         if (openBrowser)
         {
@@ -502,11 +593,19 @@ public static class Program
             }
         }, cts.Token);
 
-        Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
+        if (!trayMode && !headlessService)
+            Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
         AppDomain.CurrentDomain.ProcessExit += (_, _) => pool.Save();
 
-        try { await Task.Delay(Timeout.Infinite, cts.Token); }
-        catch (OperationCanceledException) { }
+        if (trayMode && OperatingSystem.IsWindows())
+        {
+            await TrayRunner.RunTrayUiAsync(pool, web, httpPort, socksPort, webPort, cts);
+        }
+        else
+        {
+            try { await Task.Delay(Timeout.Infinite, cts.Token); }
+            catch (OperationCanceledException) { }
+        }
 
         pool.Save();
         router.Stop();

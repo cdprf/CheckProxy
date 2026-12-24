@@ -85,6 +85,7 @@ public class ProxyEntry
     public DateTime? TrashedAtUtc { get; set; }
     public bool IsBlacklisted { get; set; }
     public bool Pinned { get; set; }
+    public bool EverWorked { get; set; }
     public string Source { get; set; } = "manual";
     public string AdditionalHeaders { get; set; } = string.Empty;
     public string LastError { get; set; } = string.Empty;
@@ -128,6 +129,17 @@ public enum SourceFormat
     HtmlTable
 }
 
+public class PortAllTimeStat
+{
+    public int Port { get; set; }
+    public long TotalSeen { get; set; }
+    public long WorkingSeen { get; set; }
+    public long LatencySumMs { get; set; }
+    public long LatencySamples { get; set; }
+    public double ScoreSum { get; set; }
+    public long ScoreSamples { get; set; }
+}
+
 public class ProxySourceConfig
 {
     public string Name { get; set; } = string.Empty;
@@ -136,6 +148,7 @@ public class ProxySourceConfig
     public SourceFormat Format { get; set; } = SourceFormat.Auto;
     public bool Enabled { get; set; } = true;
     public DateTime? LastFetchedUtc { get; set; }
+    public DateTime? LastTestedUtc { get; set; }
     public int LastFoundCount { get; set; }
     public int AliveCount { get; set; }
     public double YieldPercent => LastFoundCount > 0 ? Math.Round((AliveCount / (double)LastFoundCount) * 100.0, 1) : 0;
@@ -263,6 +276,15 @@ public enum PublisherType
     MySql
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum PublishFilterLevel
+{
+    AllWorking,
+    CleanStandard,
+    StrictHighTrust,
+    Custom
+}
+
 public class SyncPublisherConfig
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
@@ -271,6 +293,10 @@ public class SyncPublisherConfig
     public bool Enabled { get; set; } = true;
     public int IntervalMinutes { get; set; } = 15;
     public string ExportFormat { get; set; } = "uri";
+    public PublishFilterLevel FilterLevel { get; set; } = PublishFilterLevel.CleanStandard;
+    public bool ExcludeMitm { get; set; } = true;
+    public bool ExcludeBlacklisted { get; set; } = true;
+    public double MinScore { get; set; } = 0;
     public string Host { get; set; } = string.Empty;
     public int Port { get; set; }
     public string Username { get; set; } = string.Empty;

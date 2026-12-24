@@ -85,44 +85,65 @@ public class WebServerHost
         // Embedded index.html
         _app.MapGet("/", async ctx =>
         {
+            ctx.Response.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
             ctx.Response.ContentType = "text/html; charset=utf-8";
             await ctx.Response.WriteAsync(LoadEmbeddedIndexHtml(), ct);
+        });
+
+        // Embedded static assets (infographics, icons)
+        _app.MapGet("/assets/{name}", (string name, HttpContext ctx) =>
+        {
+            if (string.IsNullOrWhiteSpace(name) || name.Contains("..") || name.Contains('/') || name.Contains('\\'))
+                return Results.BadRequest();
+
+            var asm = Assembly.GetExecutingAssembly();
+            var resName = asm.GetManifestResourceNames()
+                .FirstOrDefault(n => n.EndsWith(".assets." + name, StringComparison.OrdinalIgnoreCase)
+                                  || n.EndsWith("." + name, StringComparison.OrdinalIgnoreCase));
+            if (resName == null) return Results.NotFound();
+
+            var ext = Path.GetExtension(name).ToLowerInvariant();
+            var contentType = ext switch
+            {
+                ".jpg" or ".jpeg" => "image/jpeg",
+                ".png" => "image/png",
+                ".svg" => "image/svg+xml",
+                _ => "application/octet-stream"
+            };
+
+            ctx.Response.Headers["Cache-Control"] = "public, max-age=86400";
+            var stream = asm.GetManifestResourceStream(resName);
+            return stream == null ? Results.NotFound() : Results.Stream(stream, contentType);
         });
 
         // Summary & stats
         _app.MapGet("/api/summary", async () =>
         {
-            var all = _pool.GetAll();
-            var working = _pool.GetWorking();
-            var discoveredCount = all.Count(p => p.Tier == PoolTier.Discovered);
-            var uncheckedCount = all.Count(p => p.Tier == PoolTier.Discovered && p.LastCheckedUtc == null);
-            var trashCount = all.Count(p => p.Tier == PoolTier.Trash);
-            var countries = working.Where(p => !string.IsNullOrWhiteSpace(p.CountryCode))
-                .Select(p => p.CountryCode).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(c => c).ToList();
+            var snap = _pool.GetSummarySnapshot();
             bool activeCheck = IsChecking || _pool.BgIsRunning;
             var localIps = GetLocalLanIps();
             var publicIp = await ProxyCheckerService.GetLocalPublicIpAsync(ct) ?? "";
             return Results.Ok(new
             {
-                Total = all.Count,
-                Alive = working.Count,
-                Working = working.Count,
-                Discovered = discoveredCount,
-                Unchecked = uncheckedCount,
-                Trash = trashCount,
-                Quarantined = all.Count(p => p.IsQuarantined),
-                AvgLatencyMs = working.Count > 0 ? (int)working.Average(p => p.LatencyMs) : 0,
+                Total = snap.Total,
+                Alive = snap.Working,
+                Working = snap.Working,
+                Discovered = snap.Discovered,
+                Unchecked = snap.Unchecked,
+                Trash = snap.Trash,
+                Quarantined = snap.Quarantined,
+                AvgLatencyMs = snap.AvgLatencyMs,
                 LocalIps = localIps,
                 PublicIp = publicIp,
                 IpTypes = new
                 {
-                    Mobile = working.Count(p => p.IpType == ProxyIpType.Mobile),
-                    Residential = working.Count(p => p.IpType == ProxyIpType.Residential),
-                    Datacenter = working.Count(p => p.IpType == ProxyIpType.Datacenter),
-                    Unknown = working.Count(p => p.IpType == ProxyIpType.Unknown)
+                    Mobile = snap.Mobile,
+                    Residential = snap.Residential,
+                    Datacenter = snap.Datacenter,
+                    Unknown = snap.Unknown
                 },
-                TotalBytesTransferred = all.Sum(p => p.TotalBytesTransferred),
-                Countries = countries,
+                TotalBytesTransferred = snap.TotalBytesTransferred,
+                Countries = snap.Countries,
                 IsChecking = activeCheck,
                 Activity = IsChecking ? "Manual Batch" : _pool.BgActivity,
                 CheckedCount = IsChecking ? CheckedCount : _pool.BgDone,
@@ -297,7 +318,7 @@ public class WebServerHost
         });
 
         // Proxies CRUD & operations
-        _app.MapGet("/api/proxies", (string? q, string? proto, string? country, string? tag, string? tier, string? ipType, bool? aliveOnly, bool? notBlacklisted, double? minScore, double? maxScore, int? limit) =>
+        _app.MapGet("/api/proxies", (string? q, string? proto, string? country, string? tag, string? tier, string? ipType, bool? aliveOnly, bool? notBlacklisted, double? minScore, double? maxScore, int? limit, int? page, int? pageSize) =>
         {
             var seq = _pool.GetAll().AsEnumerable();
             if (!string.IsNullOrWhiteSpace(tier) && !tier.Equals("all", StringComparison.OrdinalIgnoreCase))
@@ -333,6 +354,25 @@ public class WebServerHost
                 .ThenByDescending(p => p.Score)
                 .ThenBy(p => p.LatencyMs);
 
+            if (page.HasValue)
+            {
+                int pSize = Math.Clamp(pageSize ?? 200, 1, 1000);
+                int pNum = Math.Max(1, page.Value);
+                var allFiltered = ordered.ToList();
+                int totalCount = allFiltered.Count;
+                int totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)pSize));
+                if (pNum > totalPages) pNum = totalPages;
+                var items = allFiltered.Skip((pNum - 1) * pSize).Take(pSize).ToList();
+                return Results.Ok(new
+                {
+                    Items = items,
+                    TotalCount = totalCount,
+                    Page = pNum,
+                    PageSize = pSize,
+                    TotalPages = totalPages
+                });
+            }
+
             int maxRows = limit.HasValue ? (limit.Value <= 0 ? 10000 : limit.Value) : 10000;
             return Results.Ok(ordered.Take(maxRows).ToList());
         });
@@ -360,38 +400,10 @@ public class WebServerHost
 
         _app.MapPost("/api/proxies/check-all", (bool? onlyUnchecked) =>
         {
-            if (Interlocked.CompareExchange(ref _isCheckingBatch, 1, 0) != 0)
+            var (started, total) = StartCheckAll(onlyUnchecked == true);
+            if (!started)
                 return Results.Conflict(new { Message = "Check already in progress" });
-
-            var targets = (onlyUnchecked == true
-                ? _pool.GetAll().Where(p => p.LastCheckedUtc == null)
-                : _pool.GetAll()).ToList();
-
-            CheckedCount = 0;
-            CheckTotal = targets.Count;
-
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await _checker.CheckBatchAsync(
-                        targets,
-                        _pool.Settings.CheckConcurrency,
-                        _pool.Settings.CheckTimeoutMs,
-                        _pool.Settings.TestUrl,
-                        (checkedItem, done, total) =>
-                        {
-                            CheckedCount = done;
-                            _pool.UpsertRange(new[] { checkedItem }, preserveStats: false);
-                        });
-                }
-                finally
-                {
-                    Interlocked.Exchange(ref _isCheckingBatch, 0);
-                }
-            });
-
-            return Results.Ok(new { Started = true, Total = targets.Count });
+            return Results.Ok(new { Started = true, Total = total });
         });
 
         _app.MapPost("/api/proxies/check-one", async (string id) =>
@@ -486,7 +498,8 @@ public class WebServerHost
                         {
                             CheckedCount = done;
                             _pool.UpsertRange(new[] { item }, preserveStats: false);
-                        });
+                        },
+                        collectResults: false);
                 }
                 finally { Interlocked.Exchange(ref _isCheckingBatch, 0); }
             });
@@ -521,22 +534,7 @@ public class WebServerHost
                 .Take(20)
                 .ToList();
 
-            var topPorts = all
-                .GroupBy(p => p.Port)
-                .Select(g => new
-                {
-                    Port = g.Key,
-                    TotalCount = g.Count(),
-                    WorkingCount = g.Count(x => x.Tier == PoolTier.Working && x.IsAlive && !x.IsQuarantined),
-                    AvgLatencyMs = g.Any(x => x.Tier == PoolTier.Working && x.LatencyMs > 0)
-                        ? (int)g.Where(x => x.Tier == PoolTier.Working && x.LatencyMs > 0).Average(x => x.LatencyMs) : 0,
-                    AvgScore = g.Any(x => x.Tier == PoolTier.Working)
-                        ? Math.Round(g.Where(x => x.Tier == PoolTier.Working).Average(x => x.Score), 1) : 0
-                })
-                .OrderByDescending(x => x.WorkingCount)
-                .ThenByDescending(x => x.TotalCount)
-                .Take(15)
-                .ToList();
+            var topPorts = _pool.GetTopPortsAllTime(15);
 
             var protocolBreakdown = working
                 .GroupBy(p => p.Protocol.ToString())
@@ -601,64 +599,158 @@ public class WebServerHost
             var country = root.TryGetProperty("country", out var cEl) ? cEl.GetString() : null;
             var ipType = root.TryGetProperty("ipType", out var itEl) ? itEl.GetString() : null;
             var tag = root.TryGetProperty("tag", out var tgEl) ? tgEl.GetString() : null;
+            var repeat = root.TryGetProperty("repeat", out var repEl) && repEl.TryGetInt32(out var rVal) ? Math.Clamp(rVal, 1, 500) : 1;
+            var concurrency = root.TryGetProperty("concurrency", out var concEl) && concEl.TryGetInt32(out var cVal) ? Math.Clamp(cVal, 1, 50) : 10;
 
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            try
+            var headerPairs = headersRaw.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => (Idx: line.IndexOf(':'), Line: line))
+                .Where(x => x.Idx > 0)
+                .Select(x => (Key: x.Line[..x.Idx].Trim(), Val: x.Line[(x.Idx + 1)..].Trim()))
+                .ToList();
+
+            async Task<(bool Success, int StatusCode, long LatencyMs, string Headers, string Body, string ProxyLabel)> SendOnceAsync(ProxyEntry? specificProxy)
             {
-                var handler = new HttpClientHandler { UseProxy = false };
-                if (mode == "proxy" && !string.IsNullOrWhiteSpace(proxyId))
+                var reqSw = System.Diagnostics.Stopwatch.StartNew();
+                string proxyLabel = mode == "direct" ? "Direct" : $"Router :{_pool.Router.HttpPort}";
+                try
                 {
-                    var p = _pool.GetAll().FirstOrDefault(x => x.Id.Equals(proxyId, StringComparison.OrdinalIgnoreCase));
-                    if (p != null)
+                    var handler = new HttpClientHandler { UseProxy = false };
+                    if (specificProxy != null)
                     {
-                        var scheme = p.Protocol == ProxyProtocol.Https ? "http" : p.Protocol.ToString().ToLowerInvariant();
-                        var wp = new System.Net.WebProxy($"{scheme}://{p.Host}:{p.Port}");
-                        if (!string.IsNullOrWhiteSpace(p.Username))
-                            wp.Credentials = new System.Net.NetworkCredential(p.Username, p.Password ?? "");
+                        var scheme = specificProxy.Protocol == ProxyProtocol.Https ? "http" : specificProxy.Protocol.ToString().ToLowerInvariant();
+                        var wp = new System.Net.WebProxy($"{scheme}://{specificProxy.Host}:{specificProxy.Port}");
+                        if (!string.IsNullOrWhiteSpace(specificProxy.Username))
+                            wp.Credentials = new System.Net.NetworkCredential(specificProxy.Username, specificProxy.Password ?? "");
+                        handler.Proxy = wp;
+                        handler.UseProxy = true;
+                        proxyLabel = specificProxy.UriString;
+                    }
+                    else if (mode == "proxy" && !string.IsNullOrWhiteSpace(proxyId))
+                    {
+                        var p = _pool.GetAll().FirstOrDefault(x => x.Id.Equals(proxyId, StringComparison.OrdinalIgnoreCase));
+                        if (p != null)
+                        {
+                            var scheme = p.Protocol == ProxyProtocol.Https ? "http" : p.Protocol.ToString().ToLowerInvariant();
+                            var wp = new System.Net.WebProxy($"{scheme}://{p.Host}:{p.Port}");
+                            if (!string.IsNullOrWhiteSpace(p.Username))
+                                wp.Credentials = new System.Net.NetworkCredential(p.Username, p.Password ?? "");
+                            handler.Proxy = wp;
+                            handler.UseProxy = true;
+                            proxyLabel = p.UriString;
+                        }
+                    }
+                    else if (mode != "direct")
+                    {
+                        var wp = new System.Net.WebProxy($"http://127.0.0.1:{_pool.Router.HttpPort}");
+                        var userParts = new List<string> { string.IsNullOrWhiteSpace(_pool.Router.AuthUsername) ? "lab" : _pool.Router.AuthUsername };
+                        if (!string.IsNullOrWhiteSpace(country)) userParts.Add($"country-{country.Trim()}");
+                        if (!string.IsNullOrWhiteSpace(ipType)) userParts.Add($"iptype-{ipType.Trim().ToLowerInvariant()}");
+                        if (!string.IsNullOrWhiteSpace(tag)) userParts.Add($"tag-{tag.Trim()}");
+                        if (userParts.Count > 1 || _pool.Router.RequireAuth)
+                            wp.Credentials = new System.Net.NetworkCredential(string.Join("-", userParts), _pool.Router.AuthPassword ?? "");
                         handler.Proxy = wp;
                         handler.UseProxy = true;
                     }
-                }
-                else if (mode != "direct")
-                {
-                    var wp = new System.Net.WebProxy($"http://127.0.0.1:{_pool.Router.HttpPort}");
-                    var userParts = new List<string> { string.IsNullOrWhiteSpace(_pool.Router.AuthUsername) ? "lab" : _pool.Router.AuthUsername };
-                    if (!string.IsNullOrWhiteSpace(country)) userParts.Add($"country-{country.Trim()}");
-                    if (!string.IsNullOrWhiteSpace(ipType)) userParts.Add($"iptype-{ipType.Trim().ToLowerInvariant()}");
-                    if (!string.IsNullOrWhiteSpace(tag)) userParts.Add($"tag-{tag.Trim()}");
-                    if (userParts.Count > 1 || _pool.Router.RequireAuth)
-                        wp.Credentials = new System.Net.NetworkCredential(string.Join("-", userParts), _pool.Router.AuthPassword ?? "");
-                    handler.Proxy = wp;
-                    handler.UseProxy = true;
-                }
 
-                using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
-                using var msg = new HttpRequestMessage(new HttpMethod(methodStr.ToUpperInvariant()), targetUrl);
-                foreach (var line in headersRaw.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
-                {
-                    var idx = line.IndexOf(':');
-                    if (idx > 0)
-                        msg.Headers.TryAddWithoutValidation(line[..idx].Trim(), line[(idx + 1)..].Trim());
-                }
-                if (!string.IsNullOrEmpty(bodyRaw) && methodStr != "GET" && methodStr != "HEAD")
-                    msg.Content = new StringContent(bodyRaw, Encoding.UTF8, "application/json");
+                    using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+                    using var msg = new HttpRequestMessage(new HttpMethod(methodStr.ToUpperInvariant()), targetUrl);
+                    foreach (var (k, v) in headerPairs)
+                        msg.Headers.TryAddWithoutValidation(k, v);
+                    if (!string.IsNullOrEmpty(bodyRaw) && methodStr != "GET" && methodStr != "HEAD")
+                        msg.Content = new StringContent(bodyRaw, Encoding.UTF8, "application/json");
 
-                var resp = await http.SendAsync(msg);
-                var respBody = await resp.Content.ReadAsStringAsync();
-                var respHeaders = string.Join("\n", resp.Headers.Select(h => $"{h.Key}: {string.Join(", ", h.Value)}"));
+                    var resp = await http.SendAsync(msg);
+                    var respBody = await resp.Content.ReadAsStringAsync();
+                    var respHeaders = string.Join("\n", resp.Headers.Select(h => $"{h.Key}: {string.Join(", ", h.Value)}"));
+                    return (true, (int)resp.StatusCode, reqSw.ElapsedMilliseconds, respHeaders, respBody.Length > 16000 ? respBody[..16000] : respBody, proxyLabel);
+                }
+                catch (Exception ex)
+                {
+                    return (false, 0, reqSw.ElapsedMilliseconds, "", ex.Message, proxyLabel);
+                }
+            }
+
+            bool isPoolBatch = mode == "pool_each" || mode == "pool_random";
+            if (!isPoolBatch && repeat == 1)
+            {
+                var one = await SendOnceAsync(null);
                 return Results.Ok(new
                 {
-                    Success = true,
-                    StatusCode = (int)resp.StatusCode,
-                    LatencyMs = sw.ElapsedMilliseconds,
-                    Headers = respHeaders,
-                    Body = respBody.Length > 16000 ? respBody[..16000] : respBody
+                    IsBatch = false,
+                    one.Success,
+                    one.StatusCode,
+                    one.LatencyMs,
+                    one.Headers,
+                    one.Body
                 });
             }
-            catch (Exception ex)
+
+            var targets = new List<ProxyEntry?>();
+            if (isPoolBatch)
             {
-                return Results.Ok(new { Success = false, StatusCode = 0, LatencyMs = sw.ElapsedMilliseconds, Headers = "", Body = ex.Message });
+                var candidates = _pool.GetWorking().Where(p => p.Protocol == ProxyProtocol.Http || p.Protocol == ProxyProtocol.Https);
+                if (!string.IsNullOrWhiteSpace(country))
+                    candidates = candidates.Where(p => p.CountryCode.Equals(country.Trim(), StringComparison.OrdinalIgnoreCase));
+                if (!string.IsNullOrWhiteSpace(ipType) && Enum.TryParse<ProxyIpType>(ipType.Trim(), true, out var ipt))
+                    candidates = candidates.Where(p => p.IpType == ipt);
+                if (!string.IsNullOrWhiteSpace(tag))
+                    candidates = candidates.Where(p => p.Tags.Any(t => t.Equals(tag.Trim(), StringComparison.OrdinalIgnoreCase)));
+                var poolList = candidates.ToList();
+                if (poolList.Count == 0)
+                    return Results.Ok(new { IsBatch = true, Total = 0, SuccessCount = 0, FailCount = 0, AvgLatencyMs = 0L, ElapsedMs = 0L, Results = Array.Empty<object>(), Error = "No matching working HTTP/HTTPS proxies in pool." });
+
+                if (mode == "pool_each")
+                {
+                    foreach (var p in poolList.Take(500))
+                        for (int r = 0; r < repeat; r++)
+                            targets.Add(p);
+                }
+                else
+                {
+                    var rng = Random.Shared;
+                    for (int r = 0; r < repeat; r++)
+                        targets.Add(poolList[rng.Next(poolList.Count)]);
+                }
             }
+            else
+            {
+                for (int r = 0; r < repeat; r++) targets.Add(null);
+            }
+
+            var batchSw = System.Diagnostics.Stopwatch.StartNew();
+            using var sem = new SemaphoreSlim(concurrency);
+            var tasks = targets.Select(async (p, idx) =>
+            {
+                await sem.WaitAsync();
+                try
+                {
+                    var res = await SendOnceAsync(p);
+                    return new
+                    {
+                        Index = idx + 1,
+                        Proxy = res.ProxyLabel,
+                        res.Success,
+                        res.StatusCode,
+                        res.LatencyMs,
+                        Error = res.Success ? "" : (res.Body.Length > 80 ? res.Body[..80] : res.Body)
+                    };
+                }
+                finally { sem.Release(); }
+            });
+            var batchResults = await Task.WhenAll(tasks);
+            int okCount = batchResults.Count(x => x.Success);
+            long avgMs = okCount > 0 ? (long)batchResults.Where(x => x.Success).Average(x => x.LatencyMs) : 0;
+
+            return Results.Ok(new
+            {
+                IsBatch = true,
+                Total = batchResults.Length,
+                SuccessCount = okCount,
+                FailCount = batchResults.Length - okCount,
+                AvgLatencyMs = avgMs,
+                ElapsedMs = batchSw.ElapsedMilliseconds,
+                Results = batchResults
+            });
         });
 
         // Multi-Port Virtual Gateways (Item 11)
@@ -874,7 +966,8 @@ public class WebServerHost
                     {
                         await _checker.CheckBatchAsync(uncheckedItems, _pool.Settings.CheckConcurrency,
                             _pool.Settings.CheckTimeoutMs, _pool.Settings.TestUrl,
-                            (item, done, _) => { CheckedCount = done; _pool.UpsertRange(new[] { item }, false); });
+                            (item, done, _) => { CheckedCount = done; _pool.UpsertRange(new[] { item }, false); },
+                            collectResults: false);
                     }
                     finally { Interlocked.Exchange(ref _isCheckingBatch, 0); }
                 });
@@ -1057,6 +1150,24 @@ public class WebServerHost
             return ok ? Results.Ok(new { Enabled = StartupManager.IsEnabled() }) : Results.Problem("Failed to update Windows startup key");
         });
 
+        // Windows Service management
+        _app.MapGet("/api/system/service", () => Results.Ok(WindowsServiceManager.GetStatus()));
+        _app.MapPost("/api/system/service", (string action) =>
+        {
+            var (ok, msg) = action.ToLowerInvariant() switch
+            {
+                "install" => WindowsServiceManager.InstallAndStart(),
+                "uninstall" => WindowsServiceManager.StopAndUninstall(),
+                "start" => WindowsServiceManager.Start(),
+                "stop" => WindowsServiceManager.Stop(),
+                _ => (false, "Invalid action. Use install, uninstall, start, or stop.")
+            };
+            var status = WindowsServiceManager.GetStatus();
+            return ok
+                ? Results.Ok(new { Ok = true, Message = msg, Status = status })
+                : Results.BadRequest(new { Ok = false, Message = msg, Status = status });
+        });
+
         // Test Route & Test Webhook (Items 20 & 24)
         _app.MapPost("/api/router/test-route", async (HttpRequest req) =>
         {
@@ -1102,6 +1213,43 @@ public class WebServerHost
         });
 
         await _app.StartAsync(ct);
+    }
+
+    public (bool Started, int Total) StartCheckAll(bool onlyUnchecked = false)
+    {
+        if (Interlocked.CompareExchange(ref _isCheckingBatch, 1, 0) != 0)
+            return (false, CheckTotal);
+
+        var targets = (onlyUnchecked
+            ? _pool.GetAll().Where(p => p.LastCheckedUtc == null)
+            : _pool.GetAll()).ToList();
+
+        CheckedCount = 0;
+        CheckTotal = targets.Count;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _checker.CheckBatchAsync(
+                    targets,
+                    _pool.Settings.CheckConcurrency,
+                    _pool.Settings.CheckTimeoutMs,
+                    _pool.Settings.TestUrl,
+                    (checkedItem, done, total) =>
+                    {
+                        CheckedCount = done;
+                        _pool.UpsertRange(new[] { checkedItem }, preserveStats: false);
+                    },
+                    collectResults: false);
+            }
+            finally
+            {
+                Interlocked.Exchange(ref _isCheckingBatch, 0);
+            }
+        });
+
+        return (true, targets.Count);
     }
 
     public async Task StopAsync()

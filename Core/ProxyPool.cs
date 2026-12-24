@@ -4,6 +4,21 @@ using System.Text.RegularExpressions;
 
 namespace CheckProxy.Core;
 
+public record PoolSummarySnapshot(
+    int Total,
+    int Working,
+    int Discovered,
+    int Unchecked,
+    int Trash,
+    int Quarantined,
+    int AvgLatencyMs,
+    long TotalBytesTransferred,
+    int Mobile,
+    int Residential,
+    int Datacenter,
+    int Unknown,
+    List<string> Countries);
+
 public class ProxyPoolState
 {
     public List<ProxyEntry> Proxies { get; set; } = new();
@@ -11,12 +26,14 @@ public class ProxyPoolState
     public RouterConfig Router { get; set; } = new();
     public PoolSettings Settings { get; set; } = new();
     public EmulationConfig Emulation { get; set; } = new();
+    public List<PortAllTimeStat> PortStats { get; set; } = new();
 }
 
 public class ProxyPool
 {
     private readonly string _dataFilePath;
     private readonly ConcurrentDictionary<string, ProxyEntry> _proxies = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<int, PortAllTimeStat> _portStats = new();
     private readonly ConcurrentDictionary<string, (string ProxyId, DateTime ExpiresUtc)> _stickyMap = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _saveLock = new();
     private CancellationTokenSource? _saveDebounceCts;
@@ -51,13 +68,33 @@ public class ProxyPool
         {
             try
             {
-                var json = File.ReadAllText(_dataFilePath);
-                var state = JsonSerializer.Deserialize<ProxyPoolState>(json);
+                ProxyPoolState? state;
+                using (var fs = File.OpenRead(_dataFilePath))
+                {
+                    state = JsonSerializer.Deserialize<ProxyPoolState>(fs);
+                }
                 if (state != null)
                 {
+                    var strPool = new Dictionary<string, string>(StringComparer.Ordinal);
+                    static string Dedup(Dictionary<string, string> pool, string s)
+                    {
+                        if (string.IsNullOrEmpty(s)) return string.Empty;
+                        if (pool.TryGetValue(s, out var existing)) return existing;
+                        pool[s] = s;
+                        return s;
+                    }
+
                     _proxies.Clear();
                     foreach (var p in state.Proxies)
+                    {
+                        p.Source = Dedup(strPool, p.Source);
+                        p.Country = Dedup(strPool, p.Country);
+                        p.CountryCode = Dedup(strPool, p.CountryCode);
+                        p.Asn = Dedup(strPool, p.Asn);
+                        p.Isp = Dedup(strPool, p.Isp);
+                        p.LastError = Dedup(strPool, p.LastError);
                         _proxies[p.Id] = p;
+                    }
                     Sources = state.Sources.Count > 0 ? state.Sources : ProxyFinder.GetDefaultSources();
                     // Merge any newly added default sources into existing config
                     foreach (var def in ProxyFinder.GetDefaultSources())
@@ -73,6 +110,23 @@ public class ProxyPool
                         if (p.IpType == ProxyIpType.Unknown && (!string.IsNullOrWhiteSpace(p.Asn) || !string.IsNullOrWhiteSpace(p.Isp)))
                             p.IpType = ProxyCheckerService.ClassifyIpType(p.Asn, p.Isp, false, false);
                         ApplyTierRules(p);
+                    }
+                    _portStats.Clear();
+                    if (state.PortStats != null && state.PortStats.Count > 0)
+                    {
+                        foreach (var ps in state.PortStats)
+                            _portStats[ps.Port] = ps;
+                    }
+                    else
+                    {
+                        foreach (var p in _proxies.Values)
+                        {
+                            bool worked = p.IsAlive || p.SuccessCount > 0 || p.EverWorked;
+                            if (worked) p.EverWorked = true;
+                            RecordPortStat(p.Port, isNewProxy: true, becameWorking: worked,
+                                aliveLatencyMs: p.IsAlive && p.LatencyMs > 0 ? p.LatencyMs : 0,
+                                aliveScore: p.IsAlive && p.Score > 0 ? p.Score : 0);
+                        }
                     }
                     return;
                 }
@@ -120,11 +174,14 @@ public class ProxyPool
                     Sources = Sources,
                     Router = Router,
                     Settings = Settings,
-                    Emulation = Emulation
+                    Emulation = Emulation,
+                    PortStats = _portStats.Values.ToList()
                 };
-                var json = JsonSerializer.Serialize(state);
                 var tmp = _dataFilePath + ".tmp";
-                File.WriteAllText(tmp, json);
+                using (var fs = File.Create(tmp))
+                {
+                    JsonSerializer.Serialize(fs, state);
+                }
                 File.Move(tmp, _dataFilePath, overwrite: true);
             }
             catch { }
@@ -132,6 +189,63 @@ public class ProxyPool
     }
 
     public IReadOnlyCollection<ProxyEntry> GetAll() => _proxies.Values.ToList();
+
+    public PoolSummarySnapshot GetSummarySnapshot()
+    {
+        int total = 0, working = 0, discovered = 0, uncheckedCount = 0, trash = 0, quarantined = 0;
+        long latencySum = 0;
+        int latencyCount = 0;
+        long totalBytes = 0;
+        int mobile = 0, residential = 0, datacenter = 0, unknown = 0;
+        var countries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var p in _proxies.Values)
+        {
+            total++;
+            totalBytes += p.TotalBytesTransferred;
+            if (p.IsQuarantined) quarantined++;
+
+            if (p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined && p.ConsecutiveFails == 0)
+            {
+                working++;
+                latencySum += p.LatencyMs;
+                latencyCount++;
+                if (!string.IsNullOrWhiteSpace(p.CountryCode))
+                    countries.Add(p.CountryCode);
+                switch (p.IpType)
+                {
+                    case ProxyIpType.Mobile: mobile++; break;
+                    case ProxyIpType.Residential: residential++; break;
+                    case ProxyIpType.Datacenter: datacenter++; break;
+                    default: unknown++; break;
+                }
+            }
+            else if (p.Tier == PoolTier.Discovered)
+            {
+                discovered++;
+                if (p.LastCheckedUtc == null) uncheckedCount++;
+            }
+            else if (p.Tier == PoolTier.Trash)
+            {
+                trash++;
+            }
+        }
+
+        return new PoolSummarySnapshot(
+            Total: total,
+            Working: working,
+            Discovered: discovered,
+            Unchecked: uncheckedCount,
+            Trash: trash,
+            Quarantined: quarantined,
+            AvgLatencyMs: latencyCount > 0 ? (int)(latencySum / latencyCount) : 0,
+            TotalBytesTransferred: totalBytes,
+            Mobile: mobile,
+            Residential: residential,
+            Datacenter: datacenter,
+            Unknown: unknown,
+            Countries: countries.OrderBy(c => c, StringComparer.OrdinalIgnoreCase).ToList());
+    }
 
     public IReadOnlyList<ProxyEntry> GetWorking() =>
         _proxies.Values.Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined && p.ConsecutiveFails == 0)
@@ -203,6 +317,7 @@ public class ProxyPool
                 if (preserveStats && e.LastCheckedUtc == null)
                     continue;
                 e.Pinned = existing.Pinned;
+                e.EverWorked = existing.EverWorked;
                 e.AddedUtc = existing.AddedUtc;
                 e.TotalBytesTransferred = Math.Max(e.TotalBytesTransferred, existing.TotalBytesTransferred);
                 e.MinLatencyMs = existing.MinLatencyMs > 0 && e.MinLatencyMs > 0 ? Math.Min(existing.MinLatencyMs, e.MinLatencyMs) : Math.Max(existing.MinLatencyMs, e.MinLatencyMs);
@@ -220,12 +335,27 @@ public class ProxyPool
                 }
                 ApplyTierRules(e);
                 _proxies[e.Id] = e;
+                bool becameWorking = e.IsAlive && !e.EverWorked;
+                if (becameWorking) e.EverWorked = true;
+                RecordPortStat(e.Port, isNewProxy: false, becameWorking: becameWorking,
+                    aliveLatencyMs: e.IsAlive && e.LatencyMs > 0 ? e.LatencyMs : 0,
+                    aliveScore: e.IsAlive && e.Score > 0 ? e.Score : 0);
             }
             else
             {
                 ApplyTierRules(e);
+                bool becameWorking = e.IsAlive && !e.EverWorked;
+                if (becameWorking) e.EverWorked = true;
                 _proxies[e.Id] = e;
                 added++;
+                RecordPortStat(e.Port, isNewProxy: true, becameWorking: becameWorking,
+                    aliveLatencyMs: e.IsAlive && e.LatencyMs > 0 ? e.LatencyMs : 0,
+                    aliveScore: e.IsAlive && e.Score > 0 ? e.Score : 0);
+            }
+
+            if (e.LastCheckedUtc.HasValue && !string.IsNullOrWhiteSpace(e.Source))
+            {
+                UpdateSourceLastTested(e.Source, e.LastCheckedUtc.Value);
             }
         }
         ScheduleSave();
@@ -233,16 +363,88 @@ public class ProxyPool
         return added;
     }
 
+    private void RecordPortStat(int port, bool isNewProxy, bool becameWorking, int aliveLatencyMs, double aliveScore)
+    {
+        if (port <= 0) return;
+        var st = _portStats.GetOrAdd(port, p => new PortAllTimeStat { Port = p });
+        lock (st)
+        {
+            if (isNewProxy) st.TotalSeen++;
+            if (becameWorking) st.WorkingSeen++;
+            if (aliveLatencyMs > 0)
+            {
+                st.LatencySumMs += aliveLatencyMs;
+                st.LatencySamples++;
+            }
+            if (aliveScore > 0)
+            {
+                st.ScoreSum += aliveScore;
+                st.ScoreSamples++;
+            }
+        }
+    }
+
+    public List<object> GetTopPortsAllTime(int limit = 15)
+    {
+        return _portStats.Values
+            .Select(s =>
+            {
+                lock (s)
+                {
+                    return new
+                    {
+                        s.Port,
+                        TotalCount = s.TotalSeen,
+                        WorkingCount = s.WorkingSeen,
+                        AvgLatencyMs = s.LatencySamples > 0 ? (int)(s.LatencySumMs / s.LatencySamples) : 0,
+                        AvgScore = s.ScoreSamples > 0 ? Math.Round(s.ScoreSum / s.ScoreSamples, 1) : 0.0
+                    };
+                }
+            })
+            .OrderByDescending(x => x.WorkingCount)
+            .ThenByDescending(x => x.TotalCount)
+            .Take(limit)
+            .Cast<object>()
+            .ToList();
+    }
+
+    private void UpdateSourceLastTested(string sourceName, DateTime testedUtc)
+    {
+        foreach (var src in Sources)
+        {
+            if (src.Name.Equals(sourceName, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!src.LastTestedUtc.HasValue || testedUtc > src.LastTestedUtc.Value)
+                    src.LastTestedUtc = testedUtc;
+                break;
+            }
+        }
+    }
+
     public void RefreshSourceYieldStats()
     {
-        var aliveBySource = _proxies.Values
-            .Where(p => p.IsAlive && !p.IsQuarantined && !string.IsNullOrWhiteSpace(p.Source))
-            .GroupBy(p => p.Source, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.Count(), StringComparer.OrdinalIgnoreCase);
+        var aliveBySource = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var lastTestedBySource = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        foreach (var p in _proxies.Values)
+        {
+            if (string.IsNullOrWhiteSpace(p.Source)) continue;
+            if (p.IsAlive && !p.IsQuarantined)
+                aliveBySource[p.Source] = aliveBySource.GetValueOrDefault(p.Source) + 1;
+            if (p.LastCheckedUtc.HasValue &&
+                (!lastTestedBySource.TryGetValue(p.Source, out var prev) || p.LastCheckedUtc.Value > prev))
+            {
+                lastTestedBySource[p.Source] = p.LastCheckedUtc.Value;
+            }
+        }
 
         foreach (var src in Sources)
         {
             src.AliveCount = aliveBySource.TryGetValue(src.Name, out int cnt) ? cnt : 0;
+            if (lastTestedBySource.TryGetValue(src.Name, out var testedUtc) &&
+                (!src.LastTestedUtc.HasValue || testedUtc > src.LastTestedUtc.Value))
+            {
+                src.LastTestedUtc = testedUtc;
+            }
         }
     }
 
@@ -354,6 +556,15 @@ public class ProxyPool
             }
         }
         p.LastCheckedUtc = DateTime.UtcNow;
+        if (p.IsAlive && !p.EverWorked)
+        {
+            p.EverWorked = true;
+            RecordPortStat(p.Port, isNewProxy: false, becameWorking: true,
+                aliveLatencyMs: p.LatencyMs > 0 ? p.LatencyMs : 0,
+                aliveScore: p.Score > 0 ? p.Score : 0);
+        }
+        if (!string.IsNullOrWhiteSpace(p.Source))
+            UpdateSourceLastTested(p.Source, p.LastCheckedUtc.Value);
         ApplyTierRules(p);
         p.RecalculateScore();
         ScheduleSave();
@@ -455,6 +666,45 @@ public class ProxyPool
             seq = seq.Where(p => p.Tags.Any(t => t.Equals(tag.Trim(), StringComparison.OrdinalIgnoreCase)));
 
         var list = seq.OrderByDescending(p => p.Score).ThenBy(p => p.LatencyMs).ToList();
+        return FormatEntries(list, format);
+    }
+
+    public IReadOnlyList<ProxyEntry> FilterForPublish(IEnumerable<ProxyEntry> entries, SyncPublisherConfig cfg)
+    {
+        var seq = entries;
+        bool exclMitm = cfg.FilterLevel switch
+        {
+            PublishFilterLevel.CleanStandard or PublishFilterLevel.StrictHighTrust => true,
+            PublishFilterLevel.Custom => cfg.ExcludeMitm,
+            _ => false
+        };
+        bool exclBl = cfg.FilterLevel switch
+        {
+            PublishFilterLevel.CleanStandard or PublishFilterLevel.StrictHighTrust => true,
+            PublishFilterLevel.Custom => cfg.ExcludeBlacklisted,
+            _ => false
+        };
+        double minScore = cfg.FilterLevel switch
+        {
+            PublishFilterLevel.CleanStandard => 40,
+            PublishFilterLevel.StrictHighTrust => 70,
+            PublishFilterLevel.Custom => cfg.MinScore,
+            _ => 0
+        };
+
+        if (exclMitm)
+            seq = seq.Where(p => p.TlsVerified != false && !p.Tags.Any(t => t.Equals("tls_mitm", StringComparison.OrdinalIgnoreCase)));
+        if (exclBl)
+            seq = seq.Where(p => !p.IsBlacklisted);
+        if (minScore > 0)
+            seq = seq.Where(p => p.Score >= minScore);
+
+        return seq.OrderByDescending(p => p.Score).ThenBy(p => p.LatencyMs).ToList();
+    }
+
+    public string FormatEntries(IEnumerable<ProxyEntry> entries, string? format)
+    {
+        var list = entries.ToList();
 
         switch ((format ?? "uri").ToLowerInvariant())
         {

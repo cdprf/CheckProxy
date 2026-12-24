@@ -1,68 +1,86 @@
 # CheckProxy
 
-CheckProxy is a modern, fast, and efficient command-line tool for checking the validity of HTTP proxy servers. It's built with .NET 6 and leverages asynchronous operations to check proxies concurrently, providing clear and concise results.
+**CheckProxy v3.2** is a high-performance Proxy Finder, Pool Manager, Checker, HTTP/HTTPS/SOCKS5 Router, and Embedded Web Command HUD built with .NET 7.
 
-## Features
+---
 
-- **High Performance**: Built with async operations to test a large number of proxies very quickly.
-- **Concurrent Checks**: Uses a semaphore to control the level of parallelism, preventing system overload.
-- **Flexible Input**: Test a single proxy or a list of proxies from a file.
-- **Configurable Timeout**: Set a custom timeout for all checks.
-- **Clear Output**: Uses Spectre.Console to display results in a clean, color-coded table.
+## Screenshots
 
-## Installation
+### Proxy Pool & Pagination
+![Proxy Pool](docs/screenshots/pool.png)
 
-To use CheckProxy, you can either download a pre-built executable from the Releases page (TBD) or build it from source.
+### Finder & Sources (Last Fetched / Last Tested Tracking)
+![Finder & Sources](docs/screenshots/finder.png)
 
-### Building from Source
+### Analytics, Telemetry & Country/IP Matrix
+![Analytics & Matrix](docs/screenshots/analytics.png)
 
-1.  **Clone the repository:**
-    ```bash
-    git clone https://github.com/your-username/checkproxy.git
-    cd checkproxy
-    ```
+### Router, Virtual Gateways & Domain Rules
+![Router & Gateways](docs/screenshots/router.png)
 
-2.  **Build the project:**
-    You will need the [.NET 6 SDK](https://dotnet.microsoft.com/download/dotnet/6.0) installed.
-    ```bash
-    dotnet build -c Release
-    ```
+---
 
-3.  **Run the application:**
-    After building, you can find the executable in the `bin/Release/net6.0` directory.
-    ```bash
-    ./bin/Release/net6.0/CheckProxy --help
-    ```
+## Key Features
+
+- **Proxy Finder & Sources**: Fetch proxies from configurable HTTP, SOCKS4, SOCKS5, JSON API, and HTML table sources, scan local tunnels (Tor/V2Ray) or CIDR ranges, and track **Found / Alive**, **Yield %**, **Last Fetched**, and **Last Tested** timestamps per source.
+- **Tiered Proxy Pool**: Automatically classifies proxies into **Working**, **Discovered**, and **Trash** tiers with quarantine recovery, VIP/paid pinning, tagging, GeoIP/ASN/IP-type classification (`Mobile`, `Residential`, `Datacenter`), and 200-item pagination.
+- **High-Concurrency Checker**: Tests HTTP, HTTPS (`CONNECT` + TLS MITM detection), SOCKS4, and SOCKS5 (including UDP associate) with capped response reads and low-memory Workstation GC.
+- **HTTP & SOCKS5 Router**: Local proxy gateway (`:8888` HTTP, `:1080` SOCKS5) with rotation strategies (`BestScore`, `LeastLatency`, `RoundRobin`, `RandomWeighted`, `StickyDomain`), multi-port virtual gateways, and domain routing rules.
+- **Request Lab & Analytics**: Test raw HTTP requests directly or via the pool/router, generate cURL/wget/PowerShell/Python snippets, and inspect 60-minute telemetry, top bandwidth proxies, and all-time popular ports.
+- **Service Emulation & Sync Publishers**: Built-in mock endpoints (`httpbin`, `ipify`, `ip-api`, `OpenAI`, proxy rental APIs) and scheduled export publishers.
+- **Embedded Web UI & Tray/Service Modes**: Single-file executable with embedded `wwwroot` assets, Windows System Tray mode, Console TUI, and Windows Service support.
+
+---
+
+## Building from Source
+
+### Prerequisites
+- [.NET 7 SDK](https://dotnet.microsoft.com/download/dotnet/7.0) (Windows)
+
+### Self-Contained Single-File Build
+Run the included batch script to produce a standalone `publish\CheckProxy.exe`:
+
+```bat
+build-singlefile.bat
+```
+
+### Standard CLI Build
+```bash
+dotnet build -c Release
+```
+
+---
 
 ## Usage
 
-### Test a Single Proxy
+### Start Router, Embedded Web UI & Background Monitor
+```bash
+CheckProxy serve --http 8888 --socks 1080 --web 5050 --open
+```
+
+### System Tray Mode
+```bash
+CheckProxy tray
+```
+
+### Interactive Console TUI
+```bash
+CheckProxy tui
+```
+
+### Check a Single Proxy or File
 ```bash
 CheckProxy 192.168.1.100:8080
+CheckProxy --file proxies.txt --timeout 5000
 ```
 
-### Test a List of Proxies from a File
-Provide a text file with one proxy per line.
-```bash
-CheckProxy --file proxies.txt
-```
-
-### Set a Custom Timeout
-You can specify a timeout in milliseconds for the checks. The default is 5000ms.
-```bash
-CheckProxy --file proxies.txt --timeout 10000
-```
-
-### Get Help
-For a full list of commands and options, run:
+### Help
 ```bash
 CheckProxy --help
 ```
 
-## Contributing
-
-Contributions to CheckProxy are welcome! If you find a bug or have a feature request, please open an issue on the GitHub repository. Pull requests are also encouraged.
+---
 
 ## License
 
-CheckProxy is licensed under the [MIT License](LICENSE).
+CheckProxy is licensed under the [MIT License](LICENSE.txt).

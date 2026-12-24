@@ -13,8 +13,8 @@ public static class ProxyPublishers
 
     public static async Task<(bool Success, string Message)> ExecuteAsync(SyncPublisherConfig cfg, ProxyPool pool, CancellationToken ct = default)
     {
-        var working = pool.GetWorking();
-        var payload = pool.ExportFormatted(cfg.ExportFormat, "working");
+        var working = pool.FilterForPublish(pool.GetWorking(), cfg);
+        var payload = pool.FormatEntries(working, cfg.ExportFormat);
         try
         {
             return cfg.Type switch

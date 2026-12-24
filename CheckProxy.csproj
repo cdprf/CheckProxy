@@ -2,14 +2,19 @@
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net7.0</TargetFramework>
+    <TargetFramework>net7.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>false</SelfContained>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <RetainVMGarbageCollection>false</RetainVMGarbageCollection>
+    <DefaultItemExcludes>$(DefaultItemExcludes);publish\**;dist\**;data\**</DefaultItemExcludes>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AssemblyName>CheckProxy</AssemblyName>
     <RootNamespace>CheckProxy</RootNamespace>
     <Version>3.2.0</Version>
+    <ApplicationIcon>app.ico</ApplicationIcon>
     <Description>Advanced Proxy Finder, Pool, Checker, and HTTP/SOCKS5 Router with Console TUI and Embedded Web UI.</Description>
   </PropertyGroup>
 
@@ -22,6 +27,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="wwwroot\**\*.*" />
+    <EmbeddedResource Include="app.ico" />
   </ItemGroup>
 
 </Project>
