@@ -662,15 +662,39 @@ public class WebServerHost
                     var resp = await http.SendAsync(msg);
                     var respBody = await resp.Content.ReadAsStringAsync();
                     var respHeaders = string.Join("\n", resp.Headers.Select(h => $"{h.Key}: {string.Join(", ", h.Value)}"));
+                    if ((int)resp.StatusCode == 502 && mode != "direct" && mode != "proxy" && specificProxy == null && string.IsNullOrWhiteSpace(respBody))
+                    {
+                        Uri.TryCreate(targetUrl, UriKind.Absolute, out var targetUri);
+                        ProxyIpType? parsedIp = Enum.TryParse<ProxyIpType>(ipType?.Trim(), true, out var ipt) ? ipt : null;
+                        var diag = _pool.ExplainNoRouterProxy(targetUri?.Host, country, tag, parsedIp);
+                        if (!string.IsNullOrEmpty(diag))
+                            respBody = diag;
+                    }
                     return (true, (int)resp.StatusCode, reqSw.ElapsedMilliseconds, respHeaders, respBody.Length > 16000 ? respBody[..16000] : respBody, proxyLabel);
                 }
                 catch (Exception ex)
                 {
-                    return (false, 0, reqSw.ElapsedMilliseconds, "", ex.Message, proxyLabel);
+                    var errText = ex.Message;
+                    if (mode != "direct" && mode != "proxy" && specificProxy == null)
+                    {
+                        Uri.TryCreate(targetUrl, UriKind.Absolute, out var targetUri);
+                        ProxyIpType? parsedIp = Enum.TryParse<ProxyIpType>(ipType?.Trim(), true, out var ipt) ? ipt : null;
+                        var diag = _pool.ExplainNoRouterProxy(targetUri?.Host, country, tag, parsedIp);
+                        if (!string.IsNullOrEmpty(diag))
+                            errText = $"{errText}\n\n[Router Diagnostic] {diag}";
+                    }
+                    return (false, 0, reqSw.ElapsedMilliseconds, "", errText, proxyLabel);
                 }
             }
 
             bool isPoolBatch = mode == "pool_each" || mode == "pool_random";
+            if (mode != "direct" && mode != "proxy" && !isPoolBatch && !_router.IsRunning)
+            {
+                const string notRunningMsg = "Local router is not running. Enable the router in Router settings.";
+                if (repeat == 1)
+                    return Results.Ok(new { IsBatch = false, Success = false, StatusCode = 0, LatencyMs = 0L, Headers = "", Body = notRunningMsg });
+                return Results.Ok(new { IsBatch = true, Total = 0, SuccessCount = 0, FailCount = 0, AvgLatencyMs = 0L, ElapsedMs = 0L, Results = Array.Empty<object>(), Error = notRunningMsg });
+            }
             if (!isPoolBatch && repeat == 1)
             {
                 var one = await SendOnceAsync(null);
@@ -1166,6 +1190,55 @@ public class WebServerHost
             return ok
                 ? Results.Ok(new { Ok = true, Message = msg, Status = status })
                 : Results.BadRequest(new { Ok = false, Message = msg, Status = status });
+        });
+
+        _app.MapPost("/api/system/restart", () =>
+        {
+            var exePath = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exePath))
+                return Results.Problem("Cannot determine executable path for restart.");
+
+            try { _pool.Save(); } catch { }
+
+            var args = Environment.GetCommandLineArgs().Skip(1)
+                .Select(a => a.Contains(' ') || a.Contains('"') ? $"\"{a.Replace("\"", "\\\"")}\"" : a);
+            var argLine = string.Join(" ", args);
+
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(350);
+                try
+                {
+                    if (!Environment.UserInteractive && OperatingSystem.IsWindows())
+                    {
+                        var svcCmd = $"timeout /t 2 /nobreak >nul & net stop CheckProxy >nul 2>&1 & net start CheckProxy >nul 2>&1";
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                        {
+                            FileName = "cmd.exe",
+                            Arguments = $"/c \"{svcCmd}\"",
+                            CreateNoWindow = true,
+                            UseShellExecute = false
+                        });
+                    }
+                    else
+                    {
+                        var startCmd = string.IsNullOrWhiteSpace(argLine)
+                            ? $"timeout /t 2 /nobreak >nul & start \"\" \"{exePath}\""
+                            : $"timeout /t 2 /nobreak >nul & start \"\" \"{exePath}\" {argLine}";
+                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                        {
+                            FileName = "cmd.exe",
+                            Arguments = $"/c \"{startCmd}\"",
+                            CreateNoWindow = true,
+                            UseShellExecute = false
+                        });
+                    }
+                }
+                catch { }
+                Environment.Exit(0);
+            });
+
+            return Results.Ok(new { Ok = true, Message = "Restarting CheckProxy..." });
         });
 
         // Test Route & Test Webhook (Items 20 & 24)

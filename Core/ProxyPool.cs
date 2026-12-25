@@ -939,6 +939,86 @@ public class ProxyPool
         return (false, chosen);
     }
 
+    /// <summary>
+    /// Diagnoses why <see cref="SelectProxyForTarget"/> could not find an upstream proxy,
+    /// returning a human-readable explanation if filters/pool state eliminate all candidates, or null if candidates exist.
+    /// </summary>
+    public string? ExplainNoRouterProxy(
+        string? targetHost = null,
+        string? requiredCountryCode = null,
+        string? requiredTag = null,
+        ProxyIpType? requiredIpType = null)
+    {
+        var baseList = _proxies.Values
+            .Where(p => p.Tier == PoolTier.Working && p.IsAlive && !p.IsQuarantined && p.ConsecutiveFails == 0)
+            .ToList();
+
+        if (baseList.Count == 0)
+            return "Router has no available upstream proxies: 0 alive, non-quarantined working proxies in pool.";
+
+        var reasons = new List<string>();
+        IEnumerable<ProxyEntry> cur = baseList;
+
+        void CheckFilter(bool enabled, Func<ProxyEntry, bool> predicate, string label)
+        {
+            if (!enabled) return;
+            var next = cur.Where(predicate).ToList();
+            if (next.Count == 0 && cur.Any())
+                reasons.Add(label);
+            cur = next;
+        }
+
+        CheckFilter(Settings.MaxAllowedLatencyMs > 0, p => p.LatencyMs <= 0 || p.LatencyMs <= Settings.MaxAllowedLatencyMs,
+            $"MaxAllowedLatencyMs <= {Settings.MaxAllowedLatencyMs}ms");
+        CheckFilter(Settings.ExcludeTlsMitm, p => p.TlsVerified != false && !p.Tags.Any(t => t.Equals("tls_mitm", StringComparison.OrdinalIgnoreCase)),
+            "ExcludeTlsMitm=true");
+        CheckFilter(Settings.RequireCfOkInRouter, p => p.Tags.Any(t => t.Equals("cf_ok", StringComparison.OrdinalIgnoreCase)),
+            "RequireCfOkInRouter=true (0 proxies have 'cf_ok' tag; run Benchmark or disable this filter)");
+        CheckFilter(Settings.RequireGoogleOkInRouter, p => p.Tags.Any(t => t.Equals("google_ok", StringComparison.OrdinalIgnoreCase)),
+            "RequireGoogleOkInRouter=true (0 proxies have 'google_ok' tag; run Benchmark or disable this filter)");
+        CheckFilter(Settings.ExcludeBlacklistedInRouter, p => !p.IsBlacklisted && !p.Tags.Any(t => t.Equals("blacklisted", StringComparison.OrdinalIgnoreCase)),
+            "ExcludeBlacklistedInRouter=true");
+        CheckFilter(Settings.MinProxyScoreInRouter > 0, p => p.Score >= Settings.MinProxyScoreInRouter,
+            $"MinProxyScoreInRouter >= {Settings.MinProxyScoreInRouter}");
+        CheckFilter(Settings.MaxProxyScoreInRouter > 0, p => p.Score <= Settings.MaxProxyScoreInRouter,
+            $"MaxProxyScoreInRouter <= {Settings.MaxProxyScoreInRouter}");
+
+        CheckFilter(!string.IsNullOrWhiteSpace(requiredCountryCode), p => p.CountryCode.Equals(requiredCountryCode!.Trim(), StringComparison.OrdinalIgnoreCase),
+            $"Country='{requiredCountryCode}'");
+        CheckFilter(!string.IsNullOrWhiteSpace(requiredTag), p => p.Tags.Any(t => t.Equals(requiredTag!.Trim(), StringComparison.OrdinalIgnoreCase)),
+            $"Tag='{requiredTag}'");
+        CheckFilter(requiredIpType.HasValue && requiredIpType.Value != ProxyIpType.Unknown, p => p.IpType == requiredIpType!.Value,
+            $"IpType='{requiredIpType}'");
+
+        if (!string.IsNullOrWhiteSpace(targetHost))
+        {
+            var matchedRule = Router.Rules.Where(r => r.Enabled).FirstOrDefault(r => WildcardMatch(targetHost, r.DomainPattern));
+            if (matchedRule != null && !matchedRule.Direct)
+            {
+                CheckFilter(string.IsNullOrWhiteSpace(requiredCountryCode) && !string.IsNullOrWhiteSpace(matchedRule.CountryCode),
+                    p => p.CountryCode.Equals(matchedRule.CountryCode, StringComparison.OrdinalIgnoreCase),
+                    $"Rule({matchedRule.DomainPattern}) Country='{matchedRule.CountryCode}'");
+                CheckFilter(matchedRule.Protocol.HasValue, p => p.Protocol == matchedRule.Protocol!.Value,
+                    $"Rule({matchedRule.DomainPattern}) Protocol='{matchedRule.Protocol}'");
+                CheckFilter(matchedRule.MinAnonymity != AnonymityLevel.Unknown, p => p.Anonymity >= matchedRule.MinAnonymity,
+                    $"Rule({matchedRule.DomainPattern}) MinAnonymity>='{matchedRule.MinAnonymity}'");
+                CheckFilter(string.IsNullOrWhiteSpace(requiredTag) && !string.IsNullOrWhiteSpace(matchedRule.RequiredTag),
+                    p => p.Tags.Any(t => t.Equals(matchedRule.RequiredTag, StringComparison.OrdinalIgnoreCase)),
+                    $"Rule({matchedRule.DomainPattern}) Tag='{matchedRule.RequiredTag}'");
+                CheckFilter((!requiredIpType.HasValue || requiredIpType.Value == ProxyIpType.Unknown) && matchedRule.RequiredIpType.HasValue && matchedRule.RequiredIpType.Value != ProxyIpType.Unknown,
+                    p => p.IpType == matchedRule.RequiredIpType!.Value,
+                    $"Rule({matchedRule.DomainPattern}) IpType='{matchedRule.RequiredIpType}'");
+            }
+        }
+
+        if (cur.Any())
+            return null;
+
+        return reasons.Count > 0
+            ? $"No working proxy matched active router filters ({baseList.Count} alive in pool, 0 matched): {string.Join("; ", reasons)}."
+            : $"No working proxy matched active router filters ({baseList.Count} alive in pool, 0 matched).";
+    }
+
     private static ProxyEntry PickWeightedRandom(List<ProxyEntry> list)
     {
         double totalWeight = list.Sum(p => Math.Max(1, p.Score));

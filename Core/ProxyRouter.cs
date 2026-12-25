@@ -291,9 +291,16 @@ public class ProxyRouter
                     return;
                 }
 
-                await clientStream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"), ct);
+                string failReason = tried.Count == 0
+                    ? (_pool.ExplainNoRouterProxy(targetHost) ?? "No matching upstream proxy available in router pool")
+                    : "All upstream attempts failed";
+                var errBody = isConnect ? Array.Empty<byte>() : Encoding.UTF8.GetBytes(failReason);
+                var respHead = Encoding.ASCII.GetBytes($"HTTP/1.1 502 Bad Gateway\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {errBody.Length}\r\nConnection: close\r\n\r\n");
+                await clientStream.WriteAsync(respHead, ct);
+                if (errBody.Length > 0)
+                    await clientStream.WriteAsync(errBody, ct);
                 Interlocked.Increment(ref _failedRequests);
-                LogRequest("HTTP", targetDisplay, upstreamDisplay, false, (int)sw.ElapsedMilliseconds, 0, "All upstream attempts failed");
+                LogRequest("HTTP", targetDisplay, upstreamDisplay, false, (int)sw.ElapsedMilliseconds, 0, failReason);
             }
         }
         catch (Exception ex)
@@ -451,9 +458,12 @@ public class ProxyRouter
                     }
                 }
 
+                string failReason = tried.Count == 0
+                    ? (_pool.ExplainNoRouterProxy(targetHost) ?? "No matching upstream proxy available in router pool")
+                    : "All upstream attempts failed";
                 await stream.WriteAsync(new byte[] { 0x05, 0x01, 0x00, 0x01, 0, 0, 0, 0, 0, 0 }, ct);
                 Interlocked.Increment(ref _failedRequests);
-                LogRequest("SOCKS5", targetDisplay, upstreamDisplay, false, (int)sw.ElapsedMilliseconds, 0, "All upstream attempts failed");
+                LogRequest("SOCKS5", targetDisplay, upstreamDisplay, false, (int)sw.ElapsedMilliseconds, 0, failReason);
             }
         }
         catch (Exception ex)

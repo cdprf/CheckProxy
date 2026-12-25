@@ -333,6 +333,7 @@
         <button class="btn" onclick="toggleTheme()" id="btnTheme" title="Dark / Light Theme">Theme</button>
         <button class="btn" onclick="toggleCompact()" id="btnCompact" title="Compact Table Mode">Compact</button>
         <button class="btn" onclick="toggleLang()" id="btnLang">TR</button>
+        <button class="btn amber" onclick="restartApp()" id="btnRestart" title="Restart CheckProxy">Restart</button>
       </div>
     </header>
 
@@ -971,6 +972,24 @@ const i18n = {
 };
 
 function toggleTheme() { document.body.classList.toggle('light'); }
+
+async function restartApp() {
+  if (!confirm(currentLang === 'tr' ? 'CheckProxy yeniden başlatılsın mı?' : 'Restart CheckProxy?')) return;
+  const btn = document.getElementById('btnRestart');
+  if (btn) { btn.disabled = true; btn.textContent = currentLang === 'tr' ? 'Yeniden başlatılıyor...' : 'Restarting...'; }
+  try {
+    await api('/api/system/restart', { method: 'POST' });
+  } catch {}
+  const poll = setInterval(async () => {
+    try {
+      const r = await fetch('/api/summary');
+      if (r.ok) {
+        clearInterval(poll);
+        location.reload();
+      }
+    } catch {}
+  }, 1500);
+}
 function toggleCompact() { document.body.classList.toggle('compact'); }
 function toggleLang() {
   currentLang = currentLang === 'en' ? 'tr' : 'en';
